@@ -1,0 +1,361 @@
+/* js/api-cloud.js
+ * Conecta el login (UserManager / doLogin) y el botón Guardar (guardarTodoERP)
+ * con el Google Apps Script de JAVTEFA. Se carga AL FINAL de index.html, después de
+ * core-01.js y de todos los parches, para envolver las versiones finales de las funciones.
+ *
+ * Protocolo (POST, cuerpo JSON):
+ *   login   -> { accion:"login",   usuario, clave }
+ *   guardar -> { accion:"guardar", usuario, clave, cliente_id, datos }
+ *
+ * Respuesta esperada (tolerante): { ok:true, rol:"admin|contador|cajero|cliente",
+ *   cliente_id:"...", nombre:"...", datos:{...} }  ó  { ok:false, mensaje:"..." }
+ */
+(function () {
+  'use strict';
+
+  var API_URL = 'https://script.google.com/macros/s/AKfycbzLOWOSbzqwZb6Qy4ImTfRDQCI4Zk8vAgLqOoeJnJiMi6qonC0PXm2nlczxfgOTPxH-iQ/exec';
+  var SES_KEY = 'jv_cloud';          // sesión de nube (sessionStorage: se borra al cerrar la pestaña / Salir)
+  var T_LOGIN = 30000;               // ms
+  var T_GUARDAR = 90000;             // ms
+
+  var sesion = null;                 // { usuario, clave, rol, cliente_id, nombre }
+  var loginEnVuelo = false;
+  var guardarEnVuelo = false;
+  var avisoLocalMostrado = false;
+
+  /* ---------------------------------------------------------------- utilidades */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function avisar(msg, esError) {
+    try { toast(msg, !!esError); } catch (e) { console.log(msg); }
+  }
+
+  /* Content-Type text/plain evita el preflight CORS (Apps Script no responde OPTIONS).
+     El cuerpo sigue siendo JSON: en el script se lee con JSON.parse(e.postData.contents). */
+  function postNube(payload, timeoutMs) {
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, timeoutMs) : null;
+    return fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+      redirect: 'follow',
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function (resp) {
+      if (timer) clearTimeout(timer);
+      if (!resp.ok) { var e1 = new Error('HTTP ' + resp.status); e1.servidor = true; throw e1; }
+      return resp.text();
+    }).then(function (txt) {
+      try { return JSON.parse(txt); }
+      catch (e) {
+        var e2 = new Error('Respuesta no válida del servidor (revise que el Apps Script esté implementado con acceso «Cualquier usuario»)');
+        e2.servidor = true; throw e2;
+      }
+    }).catch(function (e) {
+      if (timer) clearTimeout(timer);
+      if (!e.servidor) e.red = true;   // fetch falló / sin internet / timeout
+      throw e;
+    });
+  }
+
+  function esExito(r) {
+    if (!r || typeof r !== 'object') return false;
+    if (r.ok === false || r.exito === false || r.success === false || r.error) return false;
+    if (r.ok === true || r.exito === true || r.success === true || r.status === 'ok') return true;
+    return !!(r.rol || r.role);
+  }
+  function msgResp(r) { return (r && (r.mensaje || r.message || r.error || r.msg)) || ''; }
+  function rolResp(r) { return String((r && (r.rol || r.role)) || '').trim().toLowerCase(); }
+
+  /* rol del servidor -> rol interno del ERP */
+  function rolLocal(rol) {
+    switch (rol) {
+      case 'cliente': case 'client': return 'CLIENT';
+      case 'contador': case 'accountant': return 'ACCOUNTANT';
+      case 'cajero': case 'cashier': return 'CASHIER';
+      case 'admin': case 'administrador': case 'administrator': return 'ADMIN';
+      default: return '';
+    }
+  }
+
+  function guardarSesion() {
+    try { sessionStorage.setItem(SES_KEY, JSON.stringify(sesion)); } catch (e) {}
+  }
+  function leerSesion() {
+    if (sesion) return sesion;
+    try { sesion = JSON.parse(sessionStorage.getItem(SES_KEY) || 'null'); } catch (e) { sesion = null; }
+    return sesion;
+  }
+  function esCliente() {
+    var s = leerSesion();
+    return !!(s && s.rol === 'cliente');
+  }
+
+  function coincide(c, cid) {
+    cid = String(cid == null ? '' : cid);
+    if (!c || !cid) return false;
+    return String(c.ident) === cid || String(c.id) === cid || String(c.cliente_id) === cid;
+  }
+  function buscarCliente(cid) {
+    var lista = (typeof db !== 'undefined' && db && db.clientes) || [];
+    for (var i = 0; i < lista.length; i++) if (coincide(lista[i], cid)) return lista[i];
+    return null;
+  }
+
+  /* ------------------------------------------------------------------- LOGIN */
+  function setLoginBusy(b) {
+    var btn = document.querySelector('#login button[onclick="doLogin()"]');
+    if (!btn) return;
+    if (b) {
+      btn.dataset.h = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Verificando…';
+    } else {
+      btn.disabled = false;
+      if (btn.dataset.h) btn.innerHTML = btn.dataset.h;
+    }
+  }
+
+  /* Cliente: fusiona SOLO su registro con los datos de la nube; nunca toca los demás clientes locales */
+  function fusionarClienteNube(r) {
+    var s = sesion;
+    if (!s || s.rol !== 'cliente') return;
+    var d = (r.datos !== undefined) ? r.datos : r.data;
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { return; } }
+    if (!d || typeof d !== 'object') return;
+    var lista = Array.isArray(d.clientes) ? d.clientes : (Array.isArray(d) ? d : null);
+    if (!lista) return;
+    var nuevo = null;
+    for (var i = 0; i < lista.length; i++) if (coincide(lista[i], s.cliente_id)) { nuevo = lista[i]; break; }
+    if (!nuevo) return;
+    if (!Array.isArray(db.clientes)) db.clientes = [];
+    var idx = -1;
+    db.clientes.forEach(function (c, k) { if (idx < 0 && coincide(c, s.cliente_id)) idx = k; });
+    if (idx >= 0 && d.savedAt && db.savedAt && db.savedAt > d.savedAt) return; // lo local es más reciente
+    if (idx >= 0) db.clientes[idx] = nuevo; else db.clientes.push(nuevo);
+    try { if (typeof ensure === 'function') ensure(nuevo); } catch (e) {}
+    try { sv(); } catch (e) {}
+  }
+
+  function datosDe(r) {
+    var d = (r && r.datos !== undefined) ? r.datos : (r ? r.data : null);
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { return null; } }
+    return (d && typeof d === 'object') ? d : null;
+  }
+
+  /* Despacho (admin, contador, cajero): si este equipo no tiene clientes guardados, carga resp.datos de Google Sheets.
+     Si ya hay datos locales NO se toca nada (lo local manda). */
+  function cargarDatosNubeSiVacio(r) {
+    var d = datosDe(r);
+    if (!d || !Array.isArray(d.clientes) || !d.clientes.length) return false;
+    if (db.clientes && db.clientes.length) return false;
+    var p = (typeof migrateDb === 'function') ? migrateDb(d) : d;
+    db = Object.assign({}, db, p);
+    if (!Array.isArray(db.bitacora)) db.bitacora = [];
+    (db.clientes || []).forEach(function (c) {
+      try { ensure(c); } catch (e) {}
+      try { if (typeof ensureFirmaData === 'function' && c.servicios && c.servicios.firma) ensureFirmaData(c); } catch (e) {}
+    });
+    try { sv(); } catch (e) {}
+    avisar('Datos cargados desde la nube (' + db.clientes.length + ' cliente(s))');
+    return true;
+  }
+
+  function entrarAlSistema(r, local) {
+    var s = sesion;
+    curUser = s.usuario;
+    curRole = local;
+    sessionStorage.setItem('jv5_s', '1');
+    sessionStorage.setItem('jv5_u', curUser);
+    sessionStorage.setItem('jv5_r', curRole);
+    document.getElementById('login').classList.add('hidden');
+    var app = document.getElementById('app');
+    app.classList.remove('hidden'); app.classList.add('flex');
+    document.getElementById('hdrUser').textContent = s.nombre || curUser;
+    var lp = document.getElementById('lp'); if (lp) lp.value = '';
+    ld();
+    try {
+      if (s.rol === 'cliente') fusionarClienteNube(r);
+      else cargarDatosNubeSiVacio(r);
+    } catch (e) { console.warn('api-cloud: datos de la nube', e); }
+    if (!db.clientes || !db.clientes.length) seed();
+    else if (typeof seedFirmaProv === 'function') seedFirmaProv();
+    initFirm();
+    if (typeof aplicarMenusPorRol === 'function') aplicarMenusPorRol();
+    try { bit('Login (nube)', curUser); } catch (e) {}
+    avisar('Bienvenido ' + (s.nombre || curUser));
+    if (s.rol === 'cliente') aplicarVistaCliente(true);
+  }
+
+  var doLoginOriginal = window.doLogin;
+
+  window.doLogin = function () {
+    if (loginEnVuelo) return;                       // Enter dispara dos handlers en el login
+    var u = (document.getElementById('lu').value || '').trim();
+    var p = document.getElementById('lp').value || '';
+    var err = document.getElementById('lerr');
+    if (err) err.textContent = '';
+    if (!u || !p) { if (err) err.textContent = 'Ingrese usuario y contraseña'; return; }
+
+    loginEnVuelo = true; setLoginBusy(true);
+    postNube({ accion: 'login', usuario: u, clave: p }, T_LOGIN).then(function (r) {
+      if (!esExito(r)) {
+        if (err) err.textContent = msgResp(r) || 'Usuario o contraseña incorrectos';
+        return;
+      }
+      var rol = rolResp(r), local = rolLocal(rol);
+      if (!local) { if (err) err.textContent = 'El servidor devolvió un rol no reconocido: ' + (rol || '(vacío)'); return; }
+      var cid = (r.cliente_id != null) ? r.cliente_id : (r.clienteId != null ? r.clienteId : '');
+      if (rol === 'cliente' && !String(cid).trim()) {
+        if (err) err.textContent = 'Su usuario no tiene un cliente asignado. Contacte al despacho.';
+        return;
+      }
+      sesion = { usuario: u, clave: p, rol: rol, cliente_id: String(cid || ''), nombre: r.nombre || r.fullName || '' };
+      guardarSesion();
+      entrarAlSistema(r, local);
+    }).catch(function (e) {
+      if (e && e.red) {
+        // Sin conexión: se conserva el acceso local de siempre (UserManager)
+        sesion = null;
+        try { sessionStorage.removeItem(SES_KEY); } catch (x) {}
+        avisar('Sin conexión con la nube: acceso local', true);
+        if (typeof doLoginOriginal === 'function') doLoginOriginal();
+      } else if (err) {
+        err.textContent = 'Error del servidor: ' + (e && e.message ? e.message : e);
+      }
+    }).then(function () { loginEnVuelo = false; setLoginBusy(false); });
+  };
+
+  /* ------------------------------------------------ rol «cliente»: solo su cliente */
+  function restringirSelector() {
+    var s = leerSesion(); if (!s || s.rol !== 'cliente') return;
+    var pick = document.getElementById('pickCli'); if (!pick) return;
+    var c = buscarCliente(s.cliente_id);
+    pick.innerHTML = c
+      ? '<option value="' + esc(c.id) + '">' + esc(c.nombre) + ' (' + esc(c.ident) + ')</option>'
+      : '<option value="">Sin cliente asignado</option>';
+    if (c) pick.value = String(c.id);
+    var card = pick.closest('.rounded-xl');            // tarjeta «Seleccionar cliente para trabajar»
+    if (card) card.style.display = 'none';
+  }
+
+  function aplicarVistaCliente(entrar) {
+    var s = leerSesion(); if (!s || s.rol !== 'cliente') return false;
+    restringirSelector();
+    document.querySelectorAll('[onclick*="salirCliente"]').forEach(function (b) { b.style.display = 'none'; });
+    document.body.classList.add('rol-cliente');
+    var c = buscarCliente(s.cliente_id);
+    if (!c) { avisar('No se encontró su cliente (' + s.cliente_id + ') en este equipo', true); return false; }
+    if (entrar && !(typeof activeCli !== 'undefined' && activeCli)) {
+      try { entrarCliente(); } catch (e) { console.error('api-cloud: entrarCliente', e); }
+    }
+    return true;
+  }
+
+  /* initFirm repuebla #pickCli con todos los clientes: se vuelve a restringir cada vez */
+  var initFirmOriginal = window.initFirm;
+  if (typeof initFirmOriginal === 'function') {
+    window.initFirm = function () {
+      var out = initFirmOriginal.apply(this, arguments);
+      if (esCliente()) restringirSelector();
+      return out;
+    };
+  }
+
+  /* El cliente no puede volver al despacho ni abrir secciones del despacho */
+  var salirOriginal = window.salirCliente;
+  if (typeof salirOriginal === 'function') {
+    window.salirCliente = function () {
+      if (esCliente()) { avisar('Su usuario solo tiene acceso a su cliente', true); return; }
+      return salirOriginal.apply(this, arguments);
+    };
+  }
+  var navFirmOriginal = window.navFirm;
+  if (typeof navFirmOriginal === 'function') {
+    window.navFirm = function (e) {
+      if (esCliente()) { if (e && e.preventDefault) e.preventDefault(); return; }
+      return navFirmOriginal.apply(this, arguments);
+    };
+  }
+
+  /* Recarga de página con sesión de cliente abierta: _erpBootSesion restaura la app, aquí se re-aplica la vista */
+  function restaurarVistaCliente() {
+    var intentos = 0;
+    var iv = setInterval(function () {
+      intentos++;
+      var app = document.getElementById('app');
+      var listo = app && !app.classList.contains('hidden') && typeof db !== 'undefined' && db && db.clientes && db.clientes.length;
+      if (listo) { clearInterval(iv); aplicarVistaCliente(true); }
+      else if (intentos > 40) clearInterval(iv);
+    }, 250);
+  }
+  if (sessionStorage.getItem('jv5_s') === '1' && esCliente()) restaurarVistaCliente();
+
+  /* ------------------------------------------------------------------- GUARDAR */
+  function clienteIdActual(s) {
+    if (s.rol === 'cliente') return s.cliente_id;
+    if (typeof activeCli !== 'undefined' && activeCli) return String(activeCli.ident || activeCli.id || '');
+    return '';
+  }
+
+  /* cliente -> solo su registro; despacho -> todo el ERP */
+  function construirDatos(s) {
+    if (s.rol === 'cliente') {
+      var c = buscarCliente(s.cliente_id);
+      return c ? { clientes: [c], savedAt: db.savedAt || new Date().toISOString() } : null;
+    }
+    return db;
+  }
+
+  function setGuardarBusy(b) {
+    var btn = document.getElementById('btnGlobalSave');
+    if (!btn) return;
+    btn.disabled = !!b;
+    btn.style.opacity = b ? '.6' : '';
+  }
+
+  function enviarNube() {
+    var s = leerSesion();
+    if (!s) {
+      if (!avisoLocalMostrado) {
+        avisoLocalMostrado = true;
+        avisar('Sesión local (sin nube): los datos quedan solo en este equipo', true);
+      }
+      return;
+    }
+    if (guardarEnVuelo) return;
+    var datos = construirDatos(s);
+    if (datos == null) { avisar('No se envió a la nube: no se encontró su cliente en este equipo', true); return; }
+
+    guardarEnVuelo = true; setGuardarBusy(true);
+    postNube({
+      accion: 'guardar',
+      usuario: s.usuario,
+      clave: s.clave,
+      cliente_id: clienteIdActual(s),
+      datos: datos
+    }, T_GUARDAR).then(function (r) {
+      if (esExito(r)) avisar('Datos guardados en la nube (' + new Date().toLocaleTimeString('es-EC') + ')');
+      else avisar('La nube rechazó el guardado: ' + (msgResp(r) || 'sin detalle'), true);
+    }).catch(function (e) {
+      avisar(e && e.red
+        ? 'Sin conexión: guardado solo en este equipo'
+        : 'Error al guardar en la nube: ' + (e && e.message ? e.message : e), true);
+    }).then(function () { guardarEnVuelo = false; setGuardarBusy(false); });
+  }
+
+  var guardarOriginal = window.guardarTodoERP;
+  window.guardarTodoERP = function () {
+    var out;
+    if (typeof guardarOriginal === 'function') out = guardarOriginal.apply(this, arguments);  // guardado local de siempre
+    enviarNube();
+    return out;
+  };
+
+  /* utilidad de diagnóstico desde la consola: JAVTEFA_CLOUD.guardar() */
+  window.JAVTEFA_CLOUD = { url: API_URL, sesion: leerSesion, guardar: enviarNube };
+})();
