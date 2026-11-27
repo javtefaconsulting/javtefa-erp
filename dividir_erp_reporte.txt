@@ -1,0 +1,91 @@
+Reporte dividir_erp.ps1 - 2026-11-26 20:23
+Origen : D:\Henry\controles contables\Proyectos contables\JAVTEFA_ERP (21).html (40775 lineas)
+Destino: D:\Henry\controles contables\Proyectos contables\JAVTEFA_ERP_Web
+Control Firmas: extraido a js\firmas.js (iframe #firmasModuleFrame, 122.041 caracteres)
+Favicon: icono-javtefa.png (enlaces de icono del original quitados: 0)
+Icono: icono-javtefa.png (desconocidas)
+Copia de seguridad: js/backup-firmas.js (incluye y restaura Firmas Electronicas)
+
+ORDEN DE CARGA (igual al original):
+  js/storage.js (head)
+  js/core-01.js  <- lineas 4494-12353
+  js/modulos-01-tributario-sri.js  <- lineas 12354-12462  [tema=tributario-sri pts=41]
+  js/modulos-02-caja-ventas.js  <- lineas 12465-12781, 12784-13245  [tema=caja-ventas pts=61/16]
+  js/modulos-03-tributario-sri.js  <- lineas 13248-13504, 13507-14173  [tema=tributario-sri pts=44/76]
+  js/modulos-04-tributario-sri.js  <- lineas 14176-14862  [tema=tributario-sri pts=81]
+  js/modulos-05-caja-ventas.js  <- lineas 14865-15315  [tema=caja-ventas pts=57]
+  js/modulos-06-contabilidad.js  <- lineas 15318-15808  [tema=contabilidad pts=73]
+  js/modulos-07-tributario-sri.js  <- lineas 15810-16342  [tema=tributario-sri pts=66]
+  js/modulos-08-caja-ventas.js  <- lineas 16344-16711  [tema=caja-ventas pts=48]
+  js/modulos-09-caja-ventas.js  <- lineas 16713-16907  [tema=caja-ventas pts=17]
+  js/modulos-10-inventario.js  <- lineas 16909-17083  [tema=inventario pts=32]
+  js/modulos-11-caja-ventas.js  <- lineas 17085-17357  [tema=caja-ventas pts=39]
+  js/modulos-12-sistema.js  <- lineas 17359-17683  [tema=sistema pts=23]
+  js/modulos-13-caja-ventas.js  <- lineas 17685-18029  [tema=caja-ventas pts=22]
+  js/modulos-14-sistema.js  <- lineas 18031-18268  [tema=sistema pts=31]
+  js/modulos-15-caja-ventas.js  <- lineas 18270-18513  [tema=caja-ventas pts=9]
+  js/modulos-16-tributario-sri.js  <- lineas 18515-18645  [tema=tributario-sri pts=11]
+  js/modulos-17-tributario-sri.js  <- lineas 18646-18879  [tema=tributario-sri pts=82]
+  js/modulos-18-caja-ventas.js  <- lineas 18880-19005  [tema=caja-ventas pts=52]
+  js/modulos-19-tributario-sri.js  <- lineas 19006-19204  [tema=tributario-sri pts=57]
+  js/modulos-20-tributario-sri.js  <- lineas 19205-19405  [tema=tributario-sri pts=63]
+  js/modulos-21-contabilidad.js  <- lineas 19407-19728  [tema=contabilidad pts=50]
+  js/modulos-22-caja-ventas.js  <- lineas 19730-19931  [tema=caja-ventas pts=7]
+  js/modulos-23-tributario-sri.js  <- lineas 19933-20296  [tema=tributario-sri pts=121]
+  js/modulos-24-contabilidad.js  <- lineas 20298-20773  [tema=contabilidad pts=43]
+  js/modulos-25-inventario.js  <- lineas 20775-21197  [tema=inventario pts=54]
+  js/modulos-26-inventario.js  <- lineas 21199-21574  [tema=inventario pts=42]
+  js/modulos-27-inventario.js  <- lineas 21576-22002  [tema=inventario pts=31]
+  js/modulos-28-caja-ventas.js  <- lineas 22004-22471  [tema=caja-ventas pts=47]
+  js/modulos-29-caja-ventas.js  <- lineas 22473-22773  [tema=caja-ventas pts=4]
+  js/modulos-30-inventario.js  <- lineas 22775-23314  [tema=inventario pts=7]
+  js/modulos-31-inventario.js  <- lineas 23316-23711  [tema=inventario pts=12]
+  js/modulos-32-inventario.js  <- lineas 23713-24243  [tema=inventario pts=61]
+  js/modulos-33-inventario.js  <- lineas 24245-24785  [tema=inventario pts=9]
+  js/modulos-34-general.js  <- lineas 24787-25070  [tema=general pts=2]
+  js/modulos-35-general.js  <- lineas 25073-25125  [tema=general pts=2]
+  js/modulos-36-inventario.js  <- lineas 25128-25484  [tema=inventario pts=25]
+  js/modulos-37-inventario.js  <- lineas 25487-26123  [tema=inventario pts=72]
+  js/modulos-38-inventario.js  <- lineas 26126-26839  [tema=inventario pts=29]
+  js/modulos-39-caja-ventas.js  <- lineas 26843-27791  [tema=caja-ventas pts=166]
+  js/modulos-40-caja-ventas.js  <- lineas 27792-28292  [tema=caja-ventas pts=41]
+  js/modulos-41-tributario-sri.js  <- lineas 28295-28576  [tema=tributario-sri pts=9]
+  js/modulos-42-caja-ventas.js  <- lineas 28579-28837  [tema=caja-ventas pts=44]
+  js/modulos-43-general.js  <- lineas 28840-28972  [tema=general pts=2]
+  js/modulos-44-tributario-sri.js  <- lineas 28975-29340  [tema=tributario-sri pts=15]
+  js/modulos-45-caja-ventas.js  <- lineas 29341-29611  [tema=caja-ventas pts=32]
+  js/modulos-46-caja-ventas.js  <- lineas 29614-30085  [tema=caja-ventas pts=128]
+  js/modulos-47-contabilidad.js  <- lineas 30088-30355  [tema=contabilidad pts=5]
+  js/modulos-48-tributario-sri.js  <- lineas 30358-30728  [tema=tributario-sri pts=8]
+  js/parches/01-javtefa-v990.js  <- lineas 30730-33522
+  js/parches/02-adicional.js  <- lineas 33527-34033
+  js/parches/03-adicional.js  <- lineas 34037-34440
+  js/parches/04-javtefa-v107-patch.js  <- lineas 34442-34641
+  js/parches/05-javtefa-v108-patch.js  <- lineas 34643-34924
+  js/parches/06-javtefa-v115-patch.js  <- lineas 34926-35289
+  js/parches/07-javtefa-v116-patch.js  <- lineas 35291-35527
+  js/parches/08-javtefa-v116b-patch.js  <- lineas 35529-35569
+  js/parches/09-javtefa-v117-patch.js  <- lineas 35571-35701
+  js/parches/10-javtefa-v118-patch.js  <- lineas 35703-35787
+  js/parches/11-adicional.js  <- lineas 35788-36212
+  js/parches/12-javtefa-v121-unified.js  <- lineas 36216-36560
+  js/parches/13-javtefa-v122-fix.js  <- lineas 36562-37045
+  js/parches/14-javtefa-v123-ux.js  <- lineas 37047-37483
+  js/parches/15-javtefa-v124-fix.js  <- lineas 37485-37627
+  js/parches/16-javtefa-v125-un-lapiz.js  <- lineas 37629-37774
+  js/parches/17-javtefa-v125-preview-correcto.js  <- lineas 37776-37913
+  js/parches/18-javtefa-v125-no-robar-foco.js  <- lineas 37915-38054
+  js/parches/19-javtefa-v125-inv-buscador-etiquetas.js  <- lineas 38056-38316
+  js/parches/20-javtefa-v125-inv-typeover-scale.js  <- lineas 38318-38487
+  js/parches/21-javtefa-v125-inv-filtro-cogs.js  <- lineas 38489-38965
+  js/parches/22-adicional.js  <- lineas 38966-39097
+  js/parches/23-adicional.js  <- lineas 39098-39175
+  js/parches/24-adicional.js  <- lineas 39176-39206
+  js/parches/25-adicional.js  <- lineas 39208-39453, 39455-39802
+  js/parches/26-adicional.js  <- lineas 39804-39953
+  js/parches/27-adicional.js  <- lineas 39955-40224
+  js/parches/28-adicional.js  <- lineas 40226-40498
+  js/parches/29-adicional.js  <- lineas 40500-40713
+  js/parches/30-adicional.js  <- lineas 40714-40773
+  js/backup-firmas.js (despues del ultimo script del ERP)
+  js/firmas.js (al final)

@@ -1,0 +1,14 @@
+{
+  "name": "JAVTEFA ERP",
+  "short_name": "JAVTEFA",
+  "description": "ERP contable y tributario - JAVTEFACONSULTING",
+  "lang": "es",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0e7490",
+  "icons": [
+    { "src": "icono-javtefa.png", "sizes": "any", "type": "image/png", "purpose": "any" }
+  ]
+}
