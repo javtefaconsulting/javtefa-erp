@@ -31,8 +31,8 @@ tailwind.config={theme:{extend:{colors:{navy:{50:'#f0f4f8',100:'#d9e2ec',200:'#b
 <div id="login" class="fixed inset-0 z-[100] flex items-center justify-center p-4" style="background:radial-gradient(ellipse at 20% 20%,#1a3d5c 0%,#0c1e33 45%,#071525 100%)">
   <div class="absolute inset-0 opacity-30" style="background-image:radial-gradient(rgba(201,162,39,.15) 1px,transparent 1px);background-size:24px 24px"></div>
   <div class="login-card bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md text-center relative z-10">
-    <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-navy-800 to-navy-600 mb-4 shadow-lg">
-      <i class="fas fa-briefcase text-gold-400 text-2xl"></i>
+    <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-white border border-slate-200 mb-4 shadow-lg p-1.5">
+      <img src="icono-javtefa.png" alt="JAVTEFA" class="w-full h-full object-contain">
     </div>
     <h1 class="text-2xl font-extrabold text-navy-900 tracking-tight">JAVTEFA<span class="text-gold-500">CONSULTING</span></h1>
     <p class="text-slate-500 text-sm mt-1.5 mb-6">ERP Integral · Contabilidad, tributación y cumplimiento</p>
@@ -42,8 +42,7 @@ tailwind.config={theme:{extend:{colors:{navy:{50:'#f0f4f8',100:'#d9e2ec',200:'#b
     </div>
     <div class="text-red-600 text-sm min-h-[1.2rem] mt-2 text-left" id="lerr"></div>
     <button class="btn btn-g w-full justify-center mt-4 py-3 text-base" onclick="doLogin()"><i class="fas fa-right-to-bracket"></i> Ingresar al sistema</button>
-    <p class="text-xs text-slate-400 mt-5 leading-relaxed">Acceso: <b class="text-slate-600">admin / javtefa2026</b><br>contador/contador123 · cajero/cajero123</p>
-    <button type="button" class="text-[11px] text-navy-700 underline mt-2" onclick="resetLoginUsuariosDemo()">Restablecer usuarios de acceso</button>
+    <button type="button" class="text-[11px] text-navy-700 underline mt-5" onclick="resetLoginUsuariosDemo()">Restablecer usuarios de acceso</button>
   </div>
 </div>
 
@@ -54,7 +53,7 @@ tailwind.config={theme:{extend:{colors:{navy:{50:'#f0f4f8',100:'#d9e2ec',200:'#b
   <header class="h-14 bg-navy-900 text-white flex items-center justify-between px-4 md:px-5 shrink-0 z-40" style="box-shadow:0 2px 16px rgba(0,0,0,.2);border-bottom:1px solid rgba(201,162,39,.2)">
     <div class="flex items-center gap-3">
       <button type="button" class="md:hidden w-9 h-9 rounded-lg border border-white/20 flex items-center justify-center hover:bg-white/10" onclick="toggleMobileNav()" aria-label="Menú"><i class="fas fa-bars"></i></button>
-      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-gold-500 to-gold-400 flex items-center justify-center"><i class="fas fa-briefcase text-navy-900 text-sm"></i></div>
+      <div class="w-9 h-9 rounded-lg bg-white flex items-center justify-center p-1 shadow-sm"><img src="icono-javtefa.png" alt="JAVTEFA" class="w-full h-full object-contain"></div>
       <span class="font-bold text-sm tracking-wide">JAVTEFA<span class="text-gold-400">CONSULTING</span> <span class="text-slate-400 font-normal hidden sm:inline">· ERP v10.25</span></span>
       <span class="hdr-badge hidden sm:inline">v10.19 · SRI 2026</span>
     </div>
@@ -2943,4 +2942,5 @@ tailwind.config={theme:{extend:{colors:{navy:{50:'#f0f4f8',100:'#d9e2ec',200:'#b
 <script src="js/parches/30-adicional.js"></script>
 <script src="js/backup-firmas.js"></script>
 <script src="js/firmas.js"></script>
+<script src="js/api-cloud.js"></script>
 </html>
