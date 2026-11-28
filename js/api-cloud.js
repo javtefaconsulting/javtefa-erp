@@ -233,6 +233,7 @@
     ld();
     try {
       if (s.rol === 'cliente') cargarSoloCliente(r);
+      else if (rolLocal(s.rol) === 'ADMIN') restaurarAdminDesdeNube(r);
       else cargarDatosNubeSiVacio(r);
     } catch (e) { console.warn('api-cloud: datos de la nube', e); }
     if (!db.clientes || !db.clientes.length) seed();
@@ -242,6 +243,7 @@
     try { bit('Login (nube)', curUser); } catch (e) {}
     avisar('Bienvenido ' + (s.nombre || curUser));
     if (s.rol === 'cliente') aplicarVistaCliente(true);
+    else if (rolLocal(s.rol) === 'ADMIN') iniciarAutoguardadoAdmin();
   }
 
   var doLoginOriginal = window.doLogin;
@@ -559,8 +561,290 @@
     }, 250);
   }
   if (sessionStorage.getItem('jv5_s') === '1' && esCliente()) restaurarVistaCliente();
+  if (sessionStorage.getItem('jv5_s') === '1' && esAdmin()) arrancarAdminTrasRecarga();
 
   /* ------------------------------------------------------------------- GUARDAR */
+  /* ============ ADMIN: autoguardado en la nube + restauración al iniciar sesión ============ */
+  var AUTO_ESPERA = 5000;      // ms tras el último cambio
+  var AUTO_MAX = 30000;        // ms máx. de espera si los cambios no paran
+  var AUTO_CADA = 120000;      // envío periódico (2 min)
+  var sync = { enVuelo: false, repetir: false, sucio: false, desde: 0, timer: 0, reint: 0, hashes: {},
+               nubeCount: 0, verificada: false, verificando: false, primerOk: false,
+               iniciado: false, visto: '', bloqueo: '' };
+
+  function esAdmin() { var s = leerSesion(); return !!(s && rolLocal(s.rol) === 'ADMIN'); }
+  function hashStr(s) { var h = 5381, i; for (i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return h + ':' + s.length; }
+  function jsonSinFecha(o) { return JSON.stringify(o, function (k, v) { return k === 'savedAt' ? undefined : v; }); }
+  function hhmm() { return new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }); }
+
+  /* Indicador discreto junto al botón Guardar */
+  function crearIndicador() {
+    var el = document.getElementById('jvNubeEstado'); if (el) return el;
+    var btn = document.getElementById('btnGlobalSave'); if (!btn || !btn.parentNode) return null;
+    el = document.createElement('span');
+    el.id = 'jvNubeEstado'; el.className = 'text-[11px]'; el.style.whiteSpace = 'nowrap';
+    btn.parentNode.insertBefore(el, btn);
+    return el;
+  }
+  function estadoNube(tipo, detalle) {
+    var el = crearIndicador(); if (!el) return;
+    var t, col, ic = 'fa-cloud';
+    if (tipo === 'guardando') { t = 'Guardando…'; col = '#fcd34d'; ic = 'fa-cloud-arrow-up'; }
+    else if (tipo === 'pendiente') { t = 'Cambios sin enviar'; col = '#fcd34d'; }
+    else if (tipo === 'ok') { t = 'Nube al día ' + hhmm(); col = '#86efac'; }
+    else if (tipo === 'verificando') { t = 'Verificando nube…'; col = '#cbd5e1'; }
+    else { t = 'Sin respaldo en la nube'; col = '#fca5a5'; ic = 'fa-triangle-exclamation'; }
+    el.innerHTML = '<i class="fas ' + ic + '"></i> ' + esc(t);
+    el.style.color = col;
+    el.title = detalle ? String(detalle) : 'Respaldo automático en Google Sheets';
+  }
+
+  /* ---- lectura tolerante de resp.datos del admin ---- */
+  function parseVal(v) {
+    if (typeof v === 'string') { try { return JSON.parse(v); } catch (e) { return null; } }
+    return v;
+  }
+  function esClienteReg(o) {
+    return !!(o && typeof o === 'object' && !Array.isArray(o) && !Array.isArray(o.clientes) && (o.ident || o.contData));
+  }
+  /* Devuelve { full: respaldo completo del despacho|null, clientes: { ident: {c, savedAt} } } o null si no se reconoce.
+     Acepta: datos = db completo ({clientes:[...]}), o datos[cliente_id] = {clientes:[c]} | cliente | [clientes]. */
+  function extraerSnapshotNube(r) {
+    var d = datosDe(r); if (!d) return null;
+    var full = null, cli = {};
+    function addCli(c, saved, clave) {
+      if (!esClienteReg(c)) return;
+      var id = String(c.ident || clave || '').trim(); if (!id) return;
+      saved = String(saved || '');
+      var cur = cli[id];
+      if (!cur || saved > cur.savedAt) cli[id] = { c: c, savedAt: saved };
+    }
+    function esFull(o) { return Array.isArray(o.clientes) && (o.clientes.length > 1 || o.perfil || o.bitacora || o.firmaProv); }
+    function visitar(v, clave) {
+      v = parseVal(v);
+      if (!v || typeof v !== 'object') return;
+      if (Array.isArray(v)) { v.forEach(function (x) { addCli(x, '', ''); }); return; }
+      if (Array.isArray(v.clientes)) {
+        if (esFull(v) && (!full || v.clientes.length > full.clientes.length ||
+            (v.clientes.length === full.clientes.length && String(v.savedAt || '') > String(full.savedAt || '')))) full = v;
+        v.clientes.forEach(function (x) { addCli(x, v.savedAt, ''); });
+        return;
+      }
+      addCli(v, v.savedAt, clave);
+    }
+    if (Array.isArray(d) || Array.isArray(d.clientes)) visitar(d, '');
+    else Object.keys(d).forEach(function (k) { visitar(d[k], k); });
+    if (!full && !Object.keys(cli).length) return null;
+    return { full: full, clientes: cli };
+  }
+
+  /* Si la nube tiene clientes que faltan aquí, o copias más recientes, las restaura. Nunca borra clientes locales. */
+  function restaurarAdminDesdeNube(r) {
+    var d = datosDe(r);
+    if (!d || !Object.keys(d).length) { sync.verificada = true; sync.nubeCount = 0; return false; }   // nube vacía
+    var snap = extraerSnapshotNube(r);
+    if (!snap) {
+      sync.verificada = false;
+      sync.bloqueo = 'No se reconoció el formato de los datos de la nube: autoguardado detenido para no sobrescribirla';
+      estadoNube('error', sync.bloqueo);
+      avisar(sync.bloqueo, true);
+      return false;
+    }
+    var ids = Object.keys(snap.clientes);
+    sync.nubeCount = ids.length; sync.verificada = true; sync.bloqueo = '';
+    if (!Array.isArray(db.clientes)) db.clientes = [];
+    var locSaved = String(db.savedAt || '');
+    var topNube = snap.full ? String(snap.full.savedAt || '') : '';
+    var localVacio = !db.clientes.length;
+    var nubeNueva = !!topNube && (!locSaved || topNube > locSaved);
+    var porIdent = {};
+    db.clientes.forEach(function (c, i) { porIdent[String(c.ident)] = i; });
+
+    function precargarHashes() {   // lo que ya es idéntico a la nube no se vuelve a enviar
+      ids.forEach(function (k) {
+        var i = porIdent[k]; if (i === undefined) return;
+        var h = hashStr(jsonSinFecha(db.clientes[i]));
+        if (h === hashStr(jsonSinFecha(snap.clientes[k].c))) sync.hashes[k] = h;
+      });
+      if (snap.full) {
+        var hd = hashStr(jsonSinFecha(db));
+        if (hd === hashStr(jsonSinFecha(snap.full))) sync.hashes.__db__ = hd;
+      }
+    }
+
+    var pendientes = ids.filter(function (k) {
+      if (porIdent[k] === undefined) return true;                       // falta en este equipo
+      var sc = String(snap.clientes[k].savedAt || '');
+      return !!sc && (!locSaved || sc > locSaved);                      // la nube es más reciente
+    });
+    if (!pendientes.length && !(snap.full && (localVacio || nubeNueva))) { precargarHashes(); return false; }
+
+    try { if (window.JAVTEFA_CLOUD) window.JAVTEFA_CLOUD.respaldoPrevio = JSON.stringify(db); } catch (e) {}   // red de seguridad en memoria
+    var agregados = 0, actualizados = 0;
+    pendientes.forEach(function (k) {
+      var c = snap.clientes[k].c; c.ident = c.ident || k;
+      var i = porIdent[k];
+      if (i === undefined) {
+        var idn = Number(c.id);
+        var usado = db.clientes.some(function (x) { return Number(x.id) === idn; });
+        if (!idn || isNaN(idn) || usado) idn = (typeof nId === 'function') ? nId(db.clientes) : db.clientes.length + 1;
+        c.id = idn; db.clientes.push(c); porIdent[k] = db.clientes.length - 1; agregados++;
+      } else {
+        c.id = db.clientes[i].id; db.clientes[i] = c; actualizados++;
+      }
+    });
+    if (snap.full && (localVacio || nubeNueva)) {
+      var top = {}, bitLocal = db.bitacora || [];
+      Object.keys(snap.full).forEach(function (k) { if (k !== 'clientes') top[k] = snap.full[k]; });
+      db = Object.assign({}, db, top);
+      var vistos = {}, uni = [];
+      (top.bitacora || []).concat(bitLocal).forEach(function (b) {
+        if (!b) return; var k = String(b.id); if (vistos[k]) return; vistos[k] = 1; uni.push(b);
+      });
+      db.bitacora = uni.slice(0, 1000);
+    }
+    if (typeof migrateDb === 'function') { try { db = migrateDb(db) || db; } catch (e) {} }
+    (db.clientes || []).forEach(function (c) {
+      try { ensure(c); } catch (e) {}
+      try { if (typeof ensureFirmaData === 'function' && c.servicios && c.servicios.firma) ensureFirmaData(c); } catch (e) {}
+    });
+    try { sv(); } catch (e) {}
+    precargarHashes();
+    avisar('Restaurado desde la nube: ' + agregados + ' cliente(s) agregado(s), ' + actualizados + ' actualizado(s)');
+    return true;
+  }
+
+  function refrescarUIAdmin() {
+    try { if (typeof initFirm === 'function') initFirm(); } catch (e) {}
+    try { if (typeof rCli === 'function') rCli(); } catch (e) {}
+  }
+
+  /* ---- envío: respaldo completo (cliente_id vacío) + cada cliente que cambió (cliente_id = RUC/ident) ---- */
+  function sincronizarAdmin(forzar) {
+    if (!esAdmin()) return Promise.resolve();
+    var s = leerSesion();
+    if (sync.enVuelo) { sync.repetir = true; return Promise.resolve(); }
+    if (!forzar && !sync.verificada) { verificarNubeAdmin(); return Promise.resolve(); }
+    var lista = (db && db.clientes) || [];
+    if (!forzar && !lista.length) { estadoNube('ok', 'Sin clientes que respaldar'); return Promise.resolve(); }
+    if (!forzar && !sync.primerOk && lista.length < sync.nubeCount) {
+      sync.bloqueo = 'La nube tiene ' + sync.nubeCount + ' cliente(s) y este equipo ' + lista.length + ': no se sobrescribe (use Guardar para forzar)';
+      estadoNube('error', sync.bloqueo);
+      return Promise.resolve();
+    }
+    clearTimeout(sync.timer); clearTimeout(sync.reint);
+    sync.enVuelo = true; sync.sucio = false; sync.desde = 0;
+    estadoNube('guardando');
+
+    var tareas = [];
+    var hDb = hashStr(jsonSinFecha(db));
+    if (forzar || sync.hashes.__db__ !== hDb) tareas.push({ id: '', clave: '__db__', hash: hDb, datos: db });
+    lista.forEach(function (c) {
+      var id = String(c.ident || '').trim(); if (!id) return;
+      var h = hashStr(jsonSinFecha(c));
+      if (forzar || sync.hashes[id] !== h) {
+        tareas.push({ id: id, clave: id, hash: h, datos: { clientes: [c], savedAt: db.savedAt || new Date().toISOString() } });
+      }
+    });
+
+    var errores = 0, ultimoMsg = '';
+    return tareas.reduce(function (cadena, t) {
+      return cadena.then(function () {
+        return postNube({ accion: 'guardar', usuario: s.usuario, clave: s.clave, cliente_id: t.id, datos: t.datos }, T_GUARDAR)
+          .then(function (r) {
+            if (esExito(r)) sync.hashes[t.clave] = t.hash;
+            else { errores++; ultimoMsg = msgResp(r) || 'la nube rechazó el guardado'; }
+          })
+          .catch(function (e) { errores++; ultimoMsg = (e && e.red) ? 'sin conexión' : ((e && e.message) || 'error'); });
+      });
+    }, Promise.resolve()).then(function () {
+      sync.enVuelo = false;
+      if (errores) {
+        estadoNube('error', ultimoMsg + ' — se reintentará en 30 s');
+        sync.reint = setTimeout(function () { sincronizarAdmin(false); }, 30000);
+      } else {
+        sync.primerOk = true; sync.nubeCount = lista.length;
+        if (sync.sucio || sync.repetir) estadoNube('pendiente'); else estadoNube('ok');
+      }
+      if (forzar) avisar(errores ? 'Nube: ' + ultimoMsg : 'Datos guardados en la nube (' + hhmm() + ')', !!errores);
+      if (sync.repetir) { sync.repetir = false; marcarCambio(); }
+    });
+  }
+
+  function marcarCambio() {
+    if (!esAdmin() || !sync.iniciado) return;
+    var ahora = Date.now();
+    sync.sucio = true;
+    if (!sync.desde) sync.desde = ahora;
+    if (!sync.enVuelo) estadoNube('pendiente');
+    clearTimeout(sync.timer);
+    sync.timer = setTimeout(function () { sincronizarAdmin(false); }, (ahora - sync.desde > AUTO_MAX) ? 0 : AUTO_ESPERA);
+  }
+
+  /* Detecta escrituras a localStorage de esta pestaña (el evento 'storage' solo avisa a otras pestañas) */
+  function instalarHookStorage() {
+    if (window.__jvHookStorage || typeof Storage === 'undefined') return;
+    window.__jvHookStorage = true;
+    var esERP = function (k) { return /^javtefa/i.test(String(k)); };
+    var oSet = Storage.prototype.setItem, oDel = Storage.prototype.removeItem;
+    Storage.prototype.setItem = function (k) {
+      var out = oSet.apply(this, arguments);
+      try { if (this === window.localStorage && esERP(k)) marcarCambio(); } catch (e) {}
+      return out;
+    };
+    Storage.prototype.removeItem = function (k) {
+      var out = oDel.apply(this, arguments);
+      try { if (this === window.localStorage && esERP(k)) marcarCambio(); } catch (e) {}
+      return out;
+    };
+  }
+
+  function iniciarAutoguardadoAdmin() {
+    if (!esAdmin() || sync.iniciado) return;
+    sync.iniciado = true;
+    sync.visto = String((db && db.savedAt) || '');
+    crearIndicador();
+    instalarHookStorage();
+    // respaldo del hook: sv() siempre cambia db.savedAt (por si storage.js sustituye localStorage)
+    setInterval(function () {
+      var v = String((typeof db !== 'undefined' && db && db.savedAt) || '');
+      if (v !== sync.visto) { sync.visto = v; marcarCambio(); }
+    }, 1000);
+    setInterval(function () { sincronizarAdmin(false); }, AUTO_CADA);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden' && sync.sucio) sincronizarAdmin(false);
+    });
+    if (sync.verificada) sincronizarAdmin(false);   // envío inicial: solo lo que difiere de la nube
+    else estadoNube('verificando');
+  }
+
+  /* Tras recargar la página con la sesión abierta no hay respuesta de login: se pide de nuevo y se verifica la nube */
+  function verificarNubeAdmin() {
+    var s = leerSesion();
+    if (!s || !esAdmin() || sync.verificando) return;
+    sync.verificando = true; estadoNube('verificando');
+    postNube({ accion: 'login', usuario: s.usuario, clave: s.clave }, T_LOGIN).then(function (r) {
+      if (!esExito(r)) { sync.bloqueo = msgResp(r) || 'la nube rechazó la verificación'; estadoNube('error', sync.bloqueo); return; }
+      var primera = !sync.iniciado;
+      if (restaurarAdminDesdeNube(r)) refrescarUIAdmin();
+      iniciarAutoguardadoAdmin();
+      if (!primera && sync.verificada) sincronizarAdmin(false);
+    }).catch(function (e) {
+      estadoNube('error', (e && e.red) ? 'Sin conexión: los cambios quedan solo en este equipo' : ((e && e.message) || 'error'));
+      if (!sync.iniciado) { sync.iniciado = false; }
+    }).then(function () { sync.verificando = false; });
+  }
+
+  function arrancarAdminTrasRecarga() {
+    var n = 0;
+    var iv = setInterval(function () {
+      n++;
+      var app = document.getElementById('app');
+      if (app && !app.classList.contains('hidden') && typeof db !== 'undefined' && db) { clearInterval(iv); verificarNubeAdmin(); }
+      else if (n > 40) clearInterval(iv);
+    }, 250);
+  }
+
   function clienteIdActual(s) {
     if (s.rol === 'cliente') return s.cliente_id;
     if (typeof activeCli !== 'undefined' && activeCli) return String(activeCli.ident || activeCli.id || '');
@@ -585,6 +869,7 @@
 
   function enviarNube() {
     var s = leerSesion();
+    if (s && rolLocal(s.rol) === 'ADMIN') { sincronizarAdmin(true); return; }   // admin: respaldo completo + cada cliente
     if (!s) {
       if (!avisoLocalMostrado) {
         avisoLocalMostrado = true;
@@ -622,5 +907,5 @@
   };
 
   /* utilidad de diagnóstico desde la consola: JAVTEFA_CLOUD.guardar() */
-  window.JAVTEFA_CLOUD = { url: API_URL, sesion: leerSesion, guardar: enviarNube };
+  window.JAVTEFA_CLOUD = { url: API_URL, sesion: leerSesion, guardar: enviarNube, estado: function () { return sync; } };
 })();
