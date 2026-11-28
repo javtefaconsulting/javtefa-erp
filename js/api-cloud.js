@@ -370,13 +370,101 @@
     catch (e) { console.error('api-cloud: activar Resumen Cliente', e); }
   }
 
+  /* Secciones del cliente permitidas (las 8 opciones de Operaciones) */
+  var PERMITIDAS = ['cDash', 'cReportes', 'cCal', 'cFact', 'cComp', 'cCart', 'cArq', 'cCierreCaja'];
   var inicioClienteHasta = 0;
+
+  function ocultarImp(el) {
+    if (el.style.getPropertyValue('display') !== 'none' || el.style.getPropertyPriority('display') !== 'important') {
+      el.style.setProperty('display', 'none', 'important');
+    }
+  }
+
+  /* Oculta (inline + !important) todo lo del menú #navCliente que no sea Operaciones */
+  function forzarMenuCliente() {
+    var nav = document.querySelector('#navCliente nav'); if (!nav) return;
+    restringirMenuCliente();
+    var cab = nav.querySelectorAll('.seg-h'), op = null, i;
+    for (i = 0; i < cab.length; i++) {
+      if ((cab[i].textContent || '').toLowerCase().indexOf('operaciones') >= 0) { op = cab[i]; break; }
+    }
+    if (!op && cab.length) op = cab[0];
+    var opSeg = op && op.nextElementSibling && op.nextElementSibling.classList.contains('seg-c') ? op.nextElementSibling : null;
+    // 1) hijos directos de <nav>: solo el título y las opciones de Operaciones
+    Array.prototype.forEach.call(nav.children, function (k) { if (k !== op && k !== opSeg) ocultarImp(k); });
+    // 2) cualquier elemento con data-s fuera de las 8 permitidas, esté donde esté
+    nav.querySelectorAll('[data-s]').forEach(function (el) {
+      if (PERMITIDAS.indexOf(el.getAttribute('data-s')) < 0) ocultarImp(el);
+    });
+    // 3) dentro de Operaciones: nada que no sea una opción permitida (p. ej. ítems inyectados por parches)
+    if (opSeg) Array.prototype.forEach.call(opSeg.children, function (el) {
+      if (PERMITIDAS.indexOf(el.getAttribute('data-s') || '') < 0) ocultarImp(el);
+    });
+  }
+
+  /* Botón rojo «Reset transacciones» (lo genera un parche en #workspace): se oculta por texto/onclick */
+  function ocultarResetTransacciones() {
+    var ws = document.getElementById('workspace'); if (!ws) return;
+    var re = /reset\s*(de\s*)?transac|resetTransac|resetearTransac/i;
+    ws.querySelectorAll('button, a, [onclick]').forEach(function (el) {
+      var t = el.textContent || '';
+      if ((t.length < 80 && re.test(t)) || re.test(el.getAttribute('onclick') || '') || re.test(el.title || '')) ocultarImp(el);
+    });
+  }
+
+  /* Mantiene activo «Resumen Cliente»: si la sección activa no es de Operaciones, vuelve a cDash */
+  function mantenerResumen() {
+    var on = document.querySelector('#navCliente .nav-a.on');
+    if (on && PERMITIDAS.indexOf(on.getAttribute('data-s')) < 0) activarResumenCliente();
+    else if (!on && Date.now() < inicioClienteHasta) activarResumenCliente();
+  }
+
+  var guardias = null, tReap = 0;
+  function reaplicarCliente() {
+    tReap = 0;
+    if (!esCliente()) return;
+    try {
+      document.body.classList.add('rol-cliente');
+      if (!document.getElementById('jv-rol-cliente-css')) inyectarEstiloCliente();
+      mantenerResumen();            // primero: navCli renderiza el contenido
+      forzarMenuCliente();
+      ocultarResetTransacciones();  // después: incluye lo recién renderizado
+    } catch (e) { console.error('api-cloud: guardia cliente', e); }
+    (guardias || []).forEach(function (o) { try { o.takeRecords(); } catch (e) {} });  // descarta los cambios propios
+  }
+  function programarReaplicar() { if (!tReap) tReap = setTimeout(reaplicarCliente, 40); }
+
+  /* MutationObserver continuo + intervalo corto al entrar: si un parche muestra de nuevo algo, se vuelve a ocultar */
+  function iniciarGuardiasCliente() {
+    if (!esCliente()) return;
+    if (!guardias) {
+      guardias = [];
+      if (typeof MutationObserver !== 'undefined') {
+        [
+          ['#navCliente nav', { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] }],
+          ['#navCliente', { attributes: true, attributeFilter: ['style', 'class'] }],
+          ['#workspace', { childList: true, subtree: true }],
+          ['body', { attributes: true, attributeFilter: ['class'] }]
+        ].forEach(function (c) {
+          var el = document.querySelector(c[0]); if (!el) return;
+          var o = new MutationObserver(programarReaplicar); o.observe(el, c[1]); guardias.push(o);
+        });
+      }
+      var n = 0;
+      var iv = setInterval(function () { reaplicarCliente(); if (++n >= 30) clearInterval(iv); }, 200);  // ~6 s
+    }
+    reaplicarCliente();
+  }
+
   var navCliOriginal = window.navCli;
   if (typeof navCliOriginal === 'function') {
     window.navCli = function (e, s) {
       var args = Array.prototype.slice.call(arguments);
-      // durante el arranque, cualquier salto programático (sin evento) a otra sección va a Resumen Cliente
-      if (esCliente() && !e && s !== 'cDash' && Date.now() < inicioClienteHasta) args[1] = 'cDash';
+      // el cliente solo puede navegar a Operaciones; cualquier otro destino (automático o no) va a Resumen Cliente
+      if (esCliente() && PERMITIDAS.indexOf(s) < 0) {
+        console.warn('api-cloud: navCli bloqueado hacia «' + s + '» (fuera de Operaciones)');
+        args[1] = 'cDash';
+      }
       return navCliOriginal.apply(this, args);
     };
   }
@@ -388,13 +476,14 @@
     inyectarEstiloCliente();
     document.body.classList.add('rol-cliente');
     restringirMenuCliente();
+    iniciarGuardiasCliente();
     restringirSelector();
     document.querySelectorAll('[onclick*="salirCliente"]').forEach(function (b) { b.style.display = 'none'; });
     var badge = document.querySelector('.hdr-badge'); if (badge) badge.textContent = 'Cliente';
     var c = buscarCliente(s.cliente_id);
     if (!c) { avisar('No se encontró su cliente (' + s.cliente_id + ') en este equipo', true); return false; }
     if (entrar) {
-      inicioClienteHasta = Date.now() + 4000;   // ventana inicial: navCli programático → siempre Resumen Cliente
+      inicioClienteHasta = Date.now() + 6000;   // ventana inicial de vigilancia reforzada
       var yaDentro = (typeof activeCli !== 'undefined') && activeCli && coincide(activeCli, s.cliente_id);
       if (!yaDentro) {
         var pick = document.getElementById('pickCli'); if (pick) pick.value = String(c.id);
