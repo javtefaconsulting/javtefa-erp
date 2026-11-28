@@ -305,7 +305,15 @@
       'body.rol-cliente #navDespacho{display:none!important}' +
       'body.rol-cliente #sec-dash{display:none!important}' +
       'body.rol-cliente [onclick*="salirCliente"]{display:none!important}' +
-      'body.rol-cliente #navCliente{display:flex}';
+      'body.rol-cliente #navCliente{display:flex}' +
+      'body.rol-cliente .jv-cli-oculto{display:none!important}' +
+      /* Blindaje: .seg-h y .seg-c son <div> hermanos alternados dentro de <nav>; los 2 primeros = Operaciones */
+      'body.rol-cliente #navCliente nav>.seg-h:nth-of-type(n+3),' +
+      'body.rol-cliente #navCliente nav>.seg-c:nth-of-type(n+3){display:none!important}' +
+      /* Blindaje por ítem: solo las 8 opciones de Operaciones, sin importar cómo estén agrupadas */
+      'body.rol-cliente #navCliente .nav-a:not([data-s="cDash"]):not([data-s="cReportes"]):not([data-s="cCal"])' +
+      ':not([data-s="cFact"]):not([data-s="cComp"]):not([data-s="cCart"]):not([data-s="cArq"])' +
+      ':not([data-s="cCierreCaja"]){display:none!important}';
   }
 
   function panelClienteAbierto() {
@@ -334,30 +342,74 @@
     try { navCli(null, 'cDash'); } catch (e) { console.error('api-cloud: navCli', e); }
   }
 
+  /* Rol cliente: del menú #navCliente solo queda la sección «Operaciones» (título .seg-h + opciones .seg-c).
+     Se marca con una clase (la oculta el CSS de arriba) para que aplicarMenusPorRol no pueda reponerlas. */
+  function restringirMenuCliente() {
+    var nav = document.querySelector('#navCliente nav'); if (!nav) return;
+    var cab = nav.querySelectorAll('.seg-h'), op = null, i;
+    for (i = 0; i < cab.length; i++) {
+      if ((cab[i].textContent || '').toLowerCase().indexOf('operaciones') >= 0) { op = cab[i]; break; }
+    }
+    if (!op && cab.length) op = cab[0];
+    for (i = 0; i < cab.length; i++) {
+      var h = cab[i], seg = h.nextElementSibling;
+      if (seg && !seg.classList.contains('seg-c')) seg = null;
+      var oculto = (h !== op);
+      h.classList.toggle('jv-cli-oculto', oculto);
+      if (seg) seg.classList.toggle('jv-cli-oculto', oculto);
+      if (!oculto) { h.classList.remove('col'); if (seg) seg.classList.remove('col'); }  // siempre desplegada
+    }
+  }
+
+  /* Clic directo sobre «Resumen Cliente» (ejecuta su onclick: navCli(event,'cDash')) si no es la sección activa */
+  function activarResumenCliente() {
+    var on = document.querySelector('#navCliente .nav-a.on');
+    if (on && on.getAttribute('data-s') === 'cDash') return;
+    var a = document.querySelector('#navCliente .nav-a[data-s="cDash"]');
+    try { if (a) a.click(); else navCli(null, 'cDash'); }
+    catch (e) { console.error('api-cloud: activar Resumen Cliente', e); }
+  }
+
+  var inicioClienteHasta = 0;
+  var navCliOriginal = window.navCli;
+  if (typeof navCliOriginal === 'function') {
+    window.navCli = function (e, s) {
+      var args = Array.prototype.slice.call(arguments);
+      // durante el arranque, cualquier salto programático (sin evento) a otra sección va a Resumen Cliente
+      if (esCliente() && !e && s !== 'cDash' && Date.now() < inicioClienteHasta) args[1] = 'cDash';
+      return navCliOriginal.apply(this, args);
+    };
+  }
+
   function aplicarVistaCliente(entrar) {
     var s = leerSesion(); if (!s || s.rol !== 'cliente') return false;
     // Idempotente: también cubre la recarga de página (ld() vuelve a leer el localStorage)
     if (purgarOtrosClientes(s.cliente_id)) { try { sv(); } catch (e) {} }
     inyectarEstiloCliente();
     document.body.classList.add('rol-cliente');
+    restringirMenuCliente();
     restringirSelector();
     document.querySelectorAll('[onclick*="salirCliente"]').forEach(function (b) { b.style.display = 'none'; });
     var badge = document.querySelector('.hdr-badge'); if (badge) badge.textContent = 'Cliente';
     var c = buscarCliente(s.cliente_id);
     if (!c) { avisar('No se encontró su cliente (' + s.cliente_id + ') en este equipo', true); return false; }
     if (entrar) {
+      inicioClienteHasta = Date.now() + 4000;   // ventana inicial: navCli programático → siempre Resumen Cliente
       var yaDentro = (typeof activeCli !== 'undefined') && activeCli && coincide(activeCli, s.cliente_id);
       if (!yaDentro) {
         var pick = document.getElementById('pickCli'); if (pick) pick.value = String(c.id);
         try { entrarCliente(); } catch (e) { console.error('api-cloud: entrarCliente falló, se usa el respaldo', e); }
       }
       if (!panelClienteAbierto()) mostrarPanelCliente(c);
-      // si código posterior repone el Dashboard del Despacho, se reafirma el panel del cliente
-      [300, 1200].forEach(function (ms) {
+      // por defecto se abre «Resumen Cliente» con un clic directo en su ítem
+      activarResumenCliente();
+      // si código posterior repone el Dashboard o salta a otra sección (p. ej. Gestión de Producto), se reafirma
+      [300, 1200, 2500].forEach(function (ms) {
         setTimeout(function () {
           if (!esCliente()) return;
           var cc = buscarCliente(leerSesion().cliente_id);
           if (cc && !panelClienteAbierto()) mostrarPanelCliente(cc);
+          if (Date.now() < inicioClienteHasta) activarResumenCliente();
         }, ms);
       });
     }
@@ -374,6 +426,7 @@
           .forEach(function (el) { el.style.display = ''; });
         var b = document.querySelector('.hdr-badge'); if (b) b.textContent = 'Cliente';
         document.body.classList.add('rol-cliente');
+        restringirMenuCliente();
       }
       return out;
     };
