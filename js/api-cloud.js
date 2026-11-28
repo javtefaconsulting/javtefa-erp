@@ -296,15 +296,42 @@
     if (card) card.style.display = 'none';
   }
 
-  /* Oculta SOLO el menú «DESPACHO» (#navDespacho) y el cambio de cliente; el menú contable (#navCliente) queda intacto */
+  /* Oculta SOLO el menú «DESPACHO» (#navDespacho), el Dashboard del Despacho y el cambio de cliente.
+     El menú contable (#navCliente) se fuerza visible: Tailwind .hidden pierde por especificidad. */
   function inyectarEstiloCliente() {
-    if (document.getElementById('jv-rol-cliente-css')) return;
-    var st = document.createElement('style');
-    st.id = 'jv-rol-cliente-css';
+    var st = document.getElementById('jv-rol-cliente-css');
+    if (!st) { st = document.createElement('style'); st.id = 'jv-rol-cliente-css'; document.head.appendChild(st); }
     st.textContent =
       'body.rol-cliente #navDespacho{display:none!important}' +
-      'body.rol-cliente [onclick*="salirCliente"]{display:none!important}';
-    document.head.appendChild(st);
+      'body.rol-cliente #sec-dash{display:none!important}' +
+      'body.rol-cliente [onclick*="salirCliente"]{display:none!important}' +
+      'body.rol-cliente #navCliente{display:flex}';
+  }
+
+  function panelClienteAbierto() {
+    var ws = document.getElementById('workspace'), nc = document.getElementById('navCliente'),
+        sd = document.getElementById('sec-dash');
+    return !!(ws && !ws.classList.contains('hidden') &&
+              nc && !nc.classList.contains('hidden') &&
+              !(sd && sd.classList.contains('on')) &&
+              typeof activeCli !== 'undefined' && activeCli);
+  }
+
+  /* Respaldo de entrarCliente(): hace directamente lo mismo (menú cliente, workspace, cDash) */
+  function mostrarPanelCliente(c) {
+    var $ = function (id) { return document.getElementById(id); };
+    try { activeCli = c; } catch (e) {}
+    try { if (typeof ensure === 'function') ensure(c); } catch (e) {}
+    var nd = $('navDespacho'), nc = $('navCliente'), ws = $('workspace'), t;
+    if (nd) nd.classList.add('hidden');
+    if (nc) { nc.classList.remove('hidden'); nc.classList.add('flex'); }
+    document.querySelectorAll('main > .sec').forEach(function (x) { x.classList.remove('on'); });
+    if (ws) ws.classList.remove('hidden');
+    if ((t = $('wsCliName'))) t.textContent = c.nombre || '';
+    if ((t = $('wsCliId'))) t.textContent = (c.ident || '') + ' · ' + (c.regimen || '');
+    if ((t = $('hdrCli'))) { t.classList.remove('hidden'); t.textContent = c.nombre || ''; }
+    try { if (typeof actualizarNumFact === 'function') actualizarNumFact(); } catch (e) {}
+    try { navCli(null, 'cDash'); } catch (e) { console.error('api-cloud: navCli', e); }
   }
 
   function aplicarVistaCliente(entrar) {
@@ -318,12 +345,38 @@
     var badge = document.querySelector('.hdr-badge'); if (badge) badge.textContent = 'Cliente';
     var c = buscarCliente(s.cliente_id);
     if (!c) { avisar('No se encontró su cliente (' + s.cliente_id + ') en este equipo', true); return false; }
-    var yaDentro = (typeof activeCli !== 'undefined') && activeCli && coincide(activeCli, s.cliente_id);
-    if (entrar && !yaDentro) {
-      var pick = document.getElementById('pickCli'); if (pick) pick.value = String(c.id);
-      try { entrarCliente(); } catch (e) { console.error('api-cloud: entrarCliente', e); }  // abre #workspace + cDash
+    if (entrar) {
+      var yaDentro = (typeof activeCli !== 'undefined') && activeCli && coincide(activeCli, s.cliente_id);
+      if (!yaDentro) {
+        var pick = document.getElementById('pickCli'); if (pick) pick.value = String(c.id);
+        try { entrarCliente(); } catch (e) { console.error('api-cloud: entrarCliente falló, se usa el respaldo', e); }
+      }
+      if (!panelClienteAbierto()) mostrarPanelCliente(c);
+      // si código posterior repone el Dashboard del Despacho, se reafirma el panel del cliente
+      [300, 1200].forEach(function (ms) {
+        setTimeout(function () {
+          if (!esCliente()) return;
+          var cc = buscarCliente(leerSesion().cliente_id);
+          if (cc && !panelClienteAbierto()) mostrarPanelCliente(cc);
+        }, ms);
+      });
     }
     return true;
+  }
+
+  /* aplicarMenusPorRol no conoce el rol CLIENT (rotula «Cajero»): se corrige después de cada llamada */
+  var aplicarMenusOriginal = window.aplicarMenusPorRol;
+  if (typeof aplicarMenusOriginal === 'function') {
+    window.aplicarMenusPorRol = function () {
+      var out = aplicarMenusOriginal.apply(this, arguments);
+      if (esCliente()) {
+        document.querySelectorAll('#navCliente .nav-a, #navCliente .seg-h, #navCliente .seg-c')
+          .forEach(function (el) { el.style.display = ''; });
+        var b = document.querySelector('.hdr-badge'); if (b) b.textContent = 'Cliente';
+        document.body.classList.add('rol-cliente');
+      }
+      return out;
+    };
   }
 
   /* initFirm repuebla #pickCli con todos los clientes: se vuelve a restringir cada vez */
