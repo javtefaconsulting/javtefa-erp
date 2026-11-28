@@ -1,3 +1,4 @@
+/* © 2026 JAVTEFA CONSULTING · Todos los derechos reservados · Software protegido bajo el COESCCI (Ecuador) */
 /* js/api-cloud.js
  * Conecta el login (UserManager / doLogin) y el botón Guardar (guardarTodoERP)
  * con el Google Apps Script de JAVTEFA. Se carga AL FINAL de index.html, después de
