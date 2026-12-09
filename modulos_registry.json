@@ -1,0 +1,22 @@
+{
+  "version_arquitectura": "v10.25-modular",
+  "bus_eventos": "JAVTEFA_BUS",
+  "roles": {
+    "ROL_MATRIZ": ["ADMIN", "ACCOUNTANT"],
+    "ROL_CLIENTE": ["CLIENT"]
+  },
+  "modulos_activos": [
+    { "id": "operaciones", "nombre": "Operaciones Comerciales", "agente": 2, "acceso_cliente": true, "secciones": ["cDash", "cReportes", "cCal", "cFact", "cComp", "cCart", "cArq", "cCierreCaja"] },
+    { "id": "administracion", "nombre": "Administración, Costes y Producción", "agente": 3, "acceso_cliente": false, "emite_asientos": true },
+    { "id": "importaciones", "nombre": "Importaciones y Aduana SENAE", "agente": 4, "acceso_cliente": false, "emite_asientos": true },
+    { "id": "contabilidad", "nombre": "Contabilidad y Finanzas NIIF", "agente": 5, "acceso_cliente": false, "inmutable": true },
+    { "id": "tributario", "nombre": "SRI y Tributación", "agente": 6, "acceso_cliente": false, "lee_parametros": "parametros_sri.json" },
+    { "id": "cumplimiento", "nombre": "Cumplimiento Normativo y Legalización", "agente": 7, "acceso_cliente": false },
+    { "id": "firmas", "nombre": "Firmas Electrónicas y Bóveda", "agente": 8, "acceso_cliente": false, "cifrado": "AES-GCM-256" },
+    { "id": "auditoria", "nombre": "Control de Auditoría y Bitácora 7 Años", "agente": 9, "acceso_cliente": false, "inmutable": true }
+  ],
+  "extensibilidad_futura": {
+    "permite_nuevos_modulos": true,
+    "regla_acoplamiento": "Todo módulo futuro debe emitir eventos estándar hacia Contabilidad (Agente 5) y Bitácora (Agente 9) sin modificar el núcleo."
+  }
+}

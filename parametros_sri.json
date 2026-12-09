@@ -1,0 +1,68 @@
+{
+  "version_normativa": "2026.12.09",
+  "entidades_control": ["SRI", "SuperCias", "SuperBancos", "LOPDP", "SPDP", "UAFE", "SENAE", "IESS", "BIESS", "MDT", "INEN", "MunicipioQuito"],
+  "tributario_sri": {
+    "iva_general": 15,
+    "codigo_iva_vigente": "4",
+    "tarifas_iva": [
+      { "codigo": "0", "porcentaje": 0, "descripcion": "0%" },
+      { "codigo": "2", "porcentaje": 12, "descripcion": "12% (Histórico)" },
+      { "codigo": "4", "porcentaje": 15, "descripcion": "15% Vigente" },
+      { "codigo": "5", "porcentaje": 5, "descripcion": "5% Materiales de Construcción" },
+      { "codigo": "6", "porcentaje": 0, "descripcion": "No Objeto de Impuesto" },
+      { "codigo": "7", "porcentaje": 0, "descripcion": "Exento de IVA" }
+    ],
+    "bancarizacion_minimo_usd": 500.00,
+    "consumidor_final": {
+      "identificacion": "9999999999999",
+      "permite_anulacion": false,
+      "permite_nota_credito": false,
+      "base_legal": "Resolución SRI vigente - Inmutabilidad de comprobantes a Consumidor Final"
+    },
+    "proveedor_tecnologico": {
+      "resolucion": "NAC-DGERCGC26-00000027",
+      "obligatorio_info_adicional": true,
+      "vigencia_desde": "2027-01-01"
+    },
+    "regimenes": {
+      "GENERAL": {
+        "nombre": "Régimen General - Persona Natural",
+        "declara_iva": "MENSUAL_O_SEMESTRAL",
+        "comprobantes_autorizados": ["01", "04", "05", "07"],
+        "escalable_sociedades": true
+      },
+      "RIMPE_EMPRENDEDOR": {
+        "nombre": "RIMPE - Emprendedor",
+        "declara_iva": "SEMESTRAL",
+        "tarifa_retencion_renta_defecto": 1.0,
+        "codigo_retencion_renta": "343",
+        "leyenda_obligatoria": "Contribuyente Régimen RIMPE",
+        "comprobantes_autorizados": ["01", "04", "05", "07"]
+      },
+      "RIMPE_NEGOCIO_POPULAR": {
+        "nombre": "RIMPE - Negocio Popular",
+        "declara_iva": "NO_APLICA",
+        "tarifa_retencion_renta_defecto": 0.0,
+        "codigo_retencion_renta": "332",
+        "leyenda_obligatoria": "Contribuyente Negocio Popular - Régimen RIMPE",
+        "comprobantes_autorizados": ["02"]
+      }
+    }
+  },
+  "laboral_iess": {
+    "sbu_2026_usd": 482.00,
+    "sbu_2027_usd": 500.00,
+    "decreto_sbu_2027": "Decreto Ejecutivo 538",
+    "aporte_personal_iess": 9.45,
+    "aporte_patronal_iess": 11.15,
+    "fondo_reserva_porcentaje": 8.33
+  },
+  "seguridad_lopdp": {
+    "retencion_documental_anos": 7,
+    "inactividad_max_minutos": 20,
+    "bloqueo_borrado_fisico": true,
+    "validacion_clave_acceso_49": true,
+    "notificacion_brechas_spdp_horas": 72,
+    "resolucion_brechas": "SPDP-SPD-2026-0040-R"
+  }
+}

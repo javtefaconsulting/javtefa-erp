@@ -1,0 +1,41 @@
+{
+  "ultima_revision_vigia": "2026-12-09",
+  "alertas": [
+    {
+      "id": "SRI-2026-027",
+      "entidad": "SRI Ecuador",
+      "titulo": "RUC del Proveedor Tecnológico en Facturación Electrónica",
+      "detalle": "Resolución NAC-DGERCGC26-00000027: Obligatorio incluir el RUC del proveedor tecnológico en la información adicional de comprobantes electrónicos desde el 01/01/2027.",
+      "vigencia": "2027-01-01",
+      "impacto_modulo": "Facturación Electrónica / XML",
+      "estado": "PENDIENTE_APROBACION"
+    },
+    {
+      "id": "SRI-CF-2026",
+      "entidad": "SRI Ecuador",
+      "titulo": "Prohibición de anular facturas a Consumidor Final",
+      "detalle": "Las facturas emitidas a Consumidor Final (9999999999999) no pueden anularse ni modificarse mediante Nota de Crédito.",
+      "vigencia": "2026-12-09",
+      "impacto_modulo": "Operaciones / Facturación",
+      "estado": "APROBADO"
+    },
+    {
+      "id": "MDT-SBU-2027",
+      "entidad": "Ministerio del Trabajo / IESS",
+      "titulo": "Actualización SBU 2027 a $500,00 USD",
+      "detalle": "Decreto Ejecutivo 538: Parámetro listo en parametros_sri.json para aplicar automáticamente en roles de pago, décimos y aportes IESS desde enero 2027.",
+      "vigencia": "2027-01-01",
+      "impacto_modulo": "Talento Humano / Nómina / IESS",
+      "estado": "PENDIENTE_APROBACION"
+    },
+    {
+      "id": "SPDP-040-2026",
+      "entidad": "SPDP / LOPDP",
+      "titulo": "Protocolo de Notificación de Brechas (72 horas) y Retención 7 años",
+      "detalle": "Resolución SPDP-SPD-2026-0040-R: Cifrado AES-GCM 256, bloqueo por inactividad (20 min) y bitácora inmutable activos.",
+      "vigencia": "2026-12-09",
+      "impacto_modulo": "Seguridad / Auditoría",
+      "estado": "APROBADO"
+    }
+  ]
+}
