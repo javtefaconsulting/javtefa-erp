@@ -2,7 +2,10 @@
 /* ==== bloque original: lineas 4494-12353 ==== */
 const SK='javtefa_erp_v6';
 /* Parámetros laborales Ecuador (referencia 2026 — ajustar si el gobierno publica cambios) */
-const SBU=482;
+/* v2 · SBU desde parametros_sri.json (laboral_iess.sbu_<año>_usd, solo si no está inactivo). Fallback seguro: 482 si el JSON no carga o es inválido */
+let SBU=482;
+function aplicarSBUDesdeParametros(p){try{const L=p&&p.laboral_iess;if(!L)return false;for(let y=new Date().getFullYear();y>=2026;y--){const v=L['sbu_'+y+'_usd'],o=L['sbu_'+y];if(typeof v==='number'&&isFinite(v)&&v>0&&!(o&&o.activo===false)){SBU=v;return true}}}catch(e){}return false}
+try{fetch(window.JAVTEFA_PARAMS_URL||'parametros_sri.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(aplicarSBUDesdeParametros).catch(()=>{})}catch(e){}
 const IESS_PERS=0.0945;
 const IESS_PAT=0.1115;
 const HE_MAX_DIA=4;   // máx. horas extras por día (Cód. Trabajo)
@@ -48,7 +51,7 @@ function requerirAdmin(motivo){
   // Otros usuarios (admin2, contador, cajero) deben pedir clave del admin1
   const pass=prompt('Autorización requerida (Administrador 1)\nAcción: '+(motivo||'operación sensible')+'\n\nIngrese la contraseña de «admin»:');
   if(pass===null)return false;
-  // Validar contra UserManager o clave demo
+  // Validar contra UserManager
   let ok=false;
   try{
     if(typeof UserManager!=='undefined'){
@@ -56,7 +59,6 @@ function requerirAdmin(motivo){
       if(u&&u.password===pass)ok=true;
     }
   }catch(e){}
-  if(!ok&&pass==='javtefa2026')ok=true;
   if(!ok){toast('Autorización denegada',true);bit('Auth denegada',motivo+' · por '+curUser);return false}
   bit('Auth admin1',motivo+' · autorizado a '+curUser);
   return true;
@@ -66,7 +68,7 @@ function bit(a,d){
   if(!db.bitacora)db.bitacora=[];
   const det=d==null?'':String(d);
   db.bitacora.unshift({id:Date.now()+Math.random(),fh:new Date().toLocaleString('es-EC'),usuario:curUser||'sistema',accion:String(a||''),detalle:det,cli:activeCli?(activeCli.ident||''):'',cliNom:activeCli?(activeCli.nombre||''):''});
-  if(db.bitacora.length>1000)db.bitacora.length=1000;
+  if(db.bitacora.length>1000)(db.bitacoraArchivo=db.bitacoraArchivo||[]).push(...db.bitacora.splice(1000));   // se archiva, no se borra
   try{clearTimeout(window._bitSvT);window._bitSvT=setTimeout(()=>{try{sv()}catch(e){}},400)}catch(e){}
 }
 const DB_VERSION=30;
@@ -187,16 +189,19 @@ function doLogin(){
     bit('Login',curUser);toast('Bienvenido '+(user.fullName||curUser));
     return;
   }
-  if(u==='admin'&&p==='javtefa2026'){
+  const h0=localStorage.getItem('jv_admin_hash');   // respaldo local: solo hash SHA-256, sin clave en el código
+  if(u===ADMIN1_USER&&h0&&window.crypto&&crypto.subtle){sha256Hex(p).then(h=>{if(h!==h0){if(err)err.textContent='Usuario o contraseña incorrectos';return}
     curUser='admin';curRole='ADMIN';
     sessionStorage.setItem('jv5_s','1');sessionStorage.setItem('jv5_u',curUser);sessionStorage.setItem('jv5_r',curRole);
     document.getElementById('login').classList.add('hidden');
     document.getElementById('app').classList.remove('hidden');document.getElementById('app').classList.add('flex');
     document.getElementById('hdrUser').textContent=curUser;
-    ld();if(!db.clientes||!db.clientes.length)seed();else if(typeof seedFirmaProv==='function')seedFirmaProv();initFirm();toast('Bienvenido admin');return;
-  }
+    ld();if(!db.clientes||!db.clientes.length)seed();else if(typeof seedFirmaProv==='function')seedFirmaProv();initFirm();toast('Bienvenido admin');
+  });return}
   if(err)err.textContent='Usuario o contraseña incorrectos';
 }
+function sha256Hex(t){return crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)).then(b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join(''))}
+function fijarClaveAdmin(c){if(sessionStorage.getItem('jv5_s')!=='1'||curRole!=='ADMIN'||String(c||'').length<10)return Promise.resolve('Inicie sesión como admin y use 10 caracteres o más');return sha256Hex(c).then(h=>{localStorage.setItem('jv_admin_hash',h);return 'Clave de respaldo guardada'})}
 function doLogout(){sessionStorage.clear();location.reload()}
 document.addEventListener('keydown',function(e){if(e.key==='Enter'&&!document.getElementById('login').classList.contains('hidden')){e.preventDefault();doLogin()}});
 
@@ -1524,7 +1529,7 @@ function delVenta(id){
 }
 
 /* COMPRAS + GASTOS PERSONALES SRI */
-const CATS_GP=['VIVIENDA','EDUCACION','SALUD','VESTIMENTA','ALIMENTACION','TURISMO'];
+const CATS_GP=['VIVIENDA','EDUCACION','ARTE_CULTURA','SALUD','VESTIMENTA','ALIMENTACION','TURISMO'];
 function fillProvSel(){
   const s=document.getElementById('gProvSel');if(!s)return;
   s.innerHTML='<option value="">— Seleccionar —</option>'+(activeCli.contData.proveedores||[]).map(p=>`<option value="${p.id}" data-nombre="${p.nombre}" data-tipo="${p.tipo||'RUC'}" data-ident="${p.ident||''}">${p.nombre} (${p.tipo||'RUC'} ${p.ident||''})</option>`).join('');
@@ -2218,7 +2223,7 @@ function rCompras(){
     <td>${fM(g.base||0)}</td><td>${fM(g.iva||0)}</td><td class="font-semibold">${fM(g.total||0)}</td><td>${g.pago||'—'}</td>
     <td><button class="btn btn-d btn-sm" onclick="delCompra(${g.id})"><i class="fas fa-trash"></i></button></td></tr>`).join('')||'<tr><td colspan=11 class="text-slate-400 text-sm">Sin compras</td></tr>';
 }
-function delCompra(id){if(!confirm('¿Eliminar?'))return;const g=activeCli.contData.compras.find(x=>x.id===id);if(g?.asientoId)activeCli.contData.asientos=activeCli.contData.asientos.filter(a=>a.id!==g.asientoId);activeCli.contData.compras=activeCli.contData.compras.filter(x=>x.id!==id);sv();rCompras();toast('Eliminado')}
+function delCompra(id){if(!confirm('¿Anular la compra? Se conserva el registro y se genera un contra-asiento (no se borra).'))return;const g=activeCli.contData.compras.find(x=>x.id===id);if(!g)return;anularCompra(g,'Anulada desde Compras');sv();rCompras();toast('Compra anulada con contra-asiento')}
 function sumGastosPersonales(desde,hasta){
   const en=f=>enRango(f,desde||'1900-01-01',hasta||'2999-12-31');
   const cats={};CATS_GP.forEach(c=>cats[c]={base:0,iva:0,total:0,n:0,conCedula:0,conRuc:0});
@@ -2231,7 +2236,7 @@ function sumGastosPersonales(desde,hasta){
     if(esGP){
       if(!g.catPersonal){sinCat+=+g.total||0;return}const cat=g.catPersonal;
       if(!cats[cat])cats[cat]={base:0,iva:0,total:0,n:0,conCedula:0,conRuc:0};
-      cats[cat].base+=+g.base||0;cats[cat].iva+=+g.iva||0;cats[cat].total+=+g.total||0;cats[cat].n++;
+      cats[cat].base+=(+g.base>0?+g.base:Math.max(0,Math.round(((+g.total||0)-(+g.iva||0))*100)/100));cats[cat].iva+=+g.iva||0;cats[cat].total+=+g.total||0;cats[cat].n++;
       if(esCed){cats[cat].conCedula++;soloCedula+=+g.total||0}else{cats[cat].conRuc++;soloRuc+=+g.total||0}
     }else if(esCed){
       sinCat+=+g.total||0; // cédula sin clasificar como GP
@@ -3366,6 +3371,8 @@ function initFormSRI(){
     <span class="text-xs text-slate-500 ml-2">${activeCli.nombre} · ${activeCli.ident}</span>
     <span class="text-xs text-emerald-600 ml-2"><i class="fas fa-database"></i> Datos guardados localmente</span>`;
   const forms=formsPorRegimen(reg);
+  /* FGP siempre disponible (persona natural, RIMPE o cualquier cliente con compras de Gasto personal) */
+  if(!forms.some(f=>f.id==='GASTOS_PERSONALES'))forms.splice(Math.min(1,forms.length),0,{id:'GASTOS_PERSONALES',cod:'GP',nom:'Gastos Personales (vivienda, salud, educación…)'});
   const sel=document.getElementById('sriFormSel');
   sel.innerHTML=forms.map(f=>`<option value="${f.id}">${f.cod!=='—'?'F'+f.cod+' · ':''}${f.nom}</option>`).join('');
   // default dates: mes actual
@@ -3427,7 +3434,7 @@ function renderFormSRI(){
     ).join('')||'<tr><td colspan=6 class="text-slate-400">Sin retenciones en el período</td></tr>'}</tbody></table>`;
   }else if(formId==='GASTOS_PERSONALES'){
     const gp=sumGastosPersonales(desde,hasta);
-    const labels={VIVIENDA:'Vivienda',EDUCACION:'Educación',SALUD:'Salud',VESTIMENTA:'Vestimenta',ALIMENTACION:'Alimentación',TURISMO:'Turismo'};
+    const labels={VIVIENDA:'Vivienda',EDUCACION:'Educación',ARTE_CULTURA:'Arte y Cultura',SALUD:'Salud',VESTIMENTA:'Vestimenta',ALIMENTACION:'Alimentación',TURISMO:'Turismo'};
     html+=`<h3 class="font-bold text-navy-900 mb-3">Gastos Personales — deducibles Impuesto a la Renta (SRI)</h3>
     <p class="text-sm text-slate-600 mb-3">Se cruzan las compras marcadas como <b>Gasto Personal SRI</b> y se destaca el sustento con <b>cédula</b> (sin RUC). Los totales alimentan el F102 y se confrontan con el IVA del período.</p>
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
@@ -5424,7 +5431,13 @@ function ctaGasto(t){t=String(t||'');var tl=t.toLowerCase();
 function contabilizarCompra(g){const hab=g.pago==='Crédito'?'Cuentas por Pagar':g.pago==='Efectivo'?'Caja':'Bancos';
   const L=[{cuenta:ctaGasto(g.tipoGasto),debe:+((g.base||0)+(g.base0||0)).toFixed(2),haber:0}];if(g.iva>0)L.push({cuenta:'IVA Compras (Crédito Tributario)',debe:g.iva,haber:0});
   L.push({cuenta:hab,debe:0,haber:g.total});g.asientoId=postAsiento(g.fecha,'Compra '+g.num+' · '+g.prov,L,'compra-'+g.id)}
-function quitarAsientoCompra(g){if(g.asientoId){activeCli.contData.asientos=activeCli.contData.asientos.filter(a=>a.id!==g.asientoId);g.asientoId=null}}
+/* v2 · Inmutabilidad (7 años): NO se borra el asiento; se genera contra-asiento rev-compra-<id> y el original queda anulado:true */
+function quitarAsientoCompra(g){if(!g.asientoId)return;const A=activeCli.contData.asientos,o=A.find(a=>a.id===g.asientoId);g.asientoId=null;if(!o||o.anulado)return;
+  const rid=postAsiento(o.fecha,'Reversa '+(o.glosa||''),(o.detalle||[]).map(l=>({cuenta:l.cuenta,cod:l.cod,debe:+l.haber||0,haber:+l.debe||0})),'rev-compra-'+g.id);
+  o.anulado=true;o.revertidoPor=rid;const r=A.find(a=>a.id===rid);if(r)r.reversaDe=o.id;g.asientoAnuladoId=o.id}
+/* v2 · Inmutabilidad: contra-asiento de todo asiento vigente que cumpla pred (nunca borra; omite anulados y reversas). Devuelve cuántos revirtió */
+function revertirAsientos(pred,tag){const A=activeCli.contData.asientos;let n=0;A.slice().forEach(o=>{if(o.anulado||o.reversaDe||!pred(o))return;const rid=postAsiento(o.fecha,'Reversa '+(o.glosa||''),(o.detalle||[]).map(l=>({cuenta:l.cuenta,cod:l.cod,debe:+l.haber||0,haber:+l.debe||0})),'rev-'+(o.ref||('as-'+o.id)));o.anulado=true;o.revertidoPor=rid;const r=A.find(a=>a.id===rid);if(r)r.reversaDe=o.id;n++});if(n)bit('Contra-asiento',(tag||'')+' · '+n);return n}
+function anularCompra(g,motivo){if(!g||g.anulado)return false;quitarAsientoCompra(g);g.clasifPrevia=g.clasificacion||null;g.gastoPersonalPrevio=!!g.gastoPersonal;g.clasificacion='ANULADA';g.gastoPersonal=false;g.anulado=true;g.fechaAnul=new Date().toISOString().slice(0,10);g.motivoAnul=String(motivo||'Anulada por el usuario').slice(0,200);bit('Anuló compra',(g.num||'')+' · contra-asiento rev-compra-'+g.id);return true}
 function registrarCompraImportada(rec,opts){
   if(!activeCli)return{ok:false,msg:'Sin cliente'};ensure(activeCli);
   const td=String(rec.tipoDoc||'Factura');
@@ -7632,16 +7645,15 @@ window.batchClasifCompras=function(cl){
 window.batchDelCompras=function(){
   var ids=idsComprasSel();
   if(!ids.length){toast('Seleccione compras',true);return}
-  if(!confirm('¿Eliminar '+ids.length+' compra(s)?'))return;
+  if(!confirm('¿Anular '+ids.length+' compra(s)? Se conservan los registros y se generan contra-asientos (no se borra).'))return;
+  var nAn=0;
   ids.forEach(function(id){
     try{
       var g=activeCli.contData.compras.find(function(x){return String(x.id)===String(id)});
-      if(g&&g.asientoId)activeCli.contData.asientos=(activeCli.contData.asientos||[]).filter(function(a){return a.id!==g.asientoId});
-      activeCli.contData.compras=activeCli.contData.compras.filter(function(x){return String(x.id)!==String(id)});
+      if(g&&anularCompra(g,'Anulada en lote'))nAn++;
     }catch(e){}
   });
-  bit('Eliminó compras lote',ids.length+'');
-  sv();rCompras();toast('Eliminadas '+ids.length);
+  sv();rCompras();toast('Anuladas '+nAn+' (contra-asiento)');
 };
 
 window.marcarCompraClasif=function(id,cl,cat){

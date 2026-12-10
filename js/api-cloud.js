@@ -161,6 +161,7 @@
     var bit0 = (db.bitacora || []).length;
     db.bitacora = (db.bitacora || []).filter(function (b) { return b && String(b.cli) === String(cid); });
     if (db.bitacora.length !== bit0) cambio = true;
+    db.bitacoraArchivo = (db.bitacoraArchivo || []).filter(function (b) { return b && String(b.cli) === String(cid); });
     if ((db.firmaProv && db.firmaProv.length) || (db.firmaPagos && db.firmaPagos.length)) cambio = true;
     db.firmaProv = []; db.firmaPagos = [];            // datos del despacho (proveedores/pagos de firma)
     try {
@@ -695,14 +696,15 @@
       }
     });
     if (snap.full && (localVacio || nubeNueva)) {
-      var top = {}, bitLocal = db.bitacora || [];
+      var top = {}, bitLocal = db.bitacora || [], archLocal = db.bitacoraArchivo || [];
       Object.keys(snap.full).forEach(function (k) { if (k !== 'clientes') top[k] = snap.full[k]; });
       db = Object.assign({}, db, top);
       var vistos = {}, uni = [];
       (top.bitacora || []).concat(bitLocal).forEach(function (b) {
         if (!b) return; var k = String(b.id); if (vistos[k]) return; vistos[k] = 1; uni.push(b);
       });
-      db.bitacora = uni.slice(0, 1000);
+      db.bitacora = uni;                              // sin recorte: bit() archiva el excedente
+      db.bitacoraArchivo = (db.bitacoraArchivo || []).concat(archLocal).filter(function (b) { if (!b || vistos[String(b.id)]) return false; vistos[String(b.id)] = 1; return true; });
     }
     if (typeof migrateDb === 'function') { try { db = migrateDb(db) || db; } catch (e) {} }
     (db.clientes || []).forEach(function (c) {
