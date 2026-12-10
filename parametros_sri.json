@@ -1,5 +1,7 @@
 {
-  "version_normativa": "2026.12.09",
+  "version_normativa": "2026.12.09-v2.1-integrado",
+  "estado_archivo": "INTEGRADO: parametros_sri.json de produccion + parametros_sri-v2.json. proveedor_tecnologico.vigencia_desde conservada del original (2027-01-01). Respaldo previo en html para verificar\\respaldo_pre_v2\\.",
+  "convencion": "Todo parametro con estado PENDIENTE* o CONFLICTO* debe tener activo=false y valor null hasta confrontar con texto oficial. 'verificar' = valor tomado de fuente secundaria.",
   "entidades_control": ["SRI", "SuperCias", "SuperBancos", "LOPDP", "SPDP", "UAFE", "SENAE", "IESS", "BIESS", "MDT", "INEN", "MunicipioQuito"],
   "tributario_sri": {
     "iva_general": 15,
@@ -12,18 +14,91 @@
       { "codigo": "6", "porcentaje": 0, "descripcion": "No Objeto de Impuesto" },
       { "codigo": "7", "porcentaje": 0, "descripcion": "Exento de IVA" }
     ],
+    "tipos_documento": {
+      "factura": "01", "liquidaciondecompra": "03", "notadecredito": "04", "notacredito": "04",
+      "notadedebito": "05", "notadebito": "05", "guiaderemision": "06", "guiaremision": "06",
+      "comprobantederetencion": "07", "retencion": "07"
+    },
     "bancarizacion_minimo_usd": 500.00,
     "consumidor_final": {
       "identificacion": "9999999999999",
       "permite_anulacion": false,
       "permite_nota_credito": false,
-      "base_legal": "Resolución SRI vigente - Inmutabilidad de comprobantes a Consumidor Final"
+      "base_legal": "Resolución SRI vigente - Inmutabilidad de comprobantes a Consumidor Final; Res. NAC-DGERCGC25-00000017 (fuente secundaria)",
+      "estado": "verificar",
+      "tope_usd": { "general": 50.00, "rimpe_emprendedor": 50.00, "rimpe_negocio_popular": 200.00, "estado": "verificar", "activo": true, "nota": "Confrontar con el Reglamento de Comprobantes de Venta" }
     },
+    "transmision_inmediata": { "activo": true, "desde": "2026-01-01", "base_legal": "NAC-DGERCGC25-00000017", "estado": "verificar" },
+    "iva_declaracion_con_pago_total": { "activo": true, "desde": "2026-06-01", "base_legal": "NAC-DGERCGC26-00000016", "estado": "verificar" },
     "proveedor_tecnologico": {
       "resolucion": "NAC-DGERCGC26-00000027",
       "obligatorio_info_adicional": true,
-      "vigencia_desde": "2027-01-01"
+      "vigencia_desde": "2027-01-01",
+      "vigencia_desde_propuesta_v2": "2026-09-26",
+      "estado": "verificar",
+      "activo": true,
+      "nota": "Se conserva 2027-01-01 (JSON de produccion) por decision del contador. Fuente secundaria sugiere 2026-09-26: confrontar con el Registro Oficial antes de cambiarla."
     },
+    "impuesto_renta_personas_naturales": {
+      "2026": { "base_exenta_anual_usd": 12208, "base_exenta_mensual_usd": 1017.33, "base_legal": "Res. NAC-DGERCGC25-00000043 (RO 2do Supl. 194, 30-dic-2025)", "estado": "verificar-copia-de-la-resolucion-en-fuente-secundaria", "activo": true,
+        "tabla_tramos": [
+          { "desde": 0, "hasta": 12208, "imp_fraccion_basica": 0, "pct_excedente": 0 },
+          { "desde": 12208, "hasta": 15549, "imp_fraccion_basica": 0, "pct_excedente": 5 },
+          { "desde": 15549, "hasta": 20188, "imp_fraccion_basica": 167, "pct_excedente": 10 },
+          { "desde": 20188, "hasta": 26700, "imp_fraccion_basica": 631, "pct_excedente": 12 },
+          { "desde": 26700, "hasta": 35136, "imp_fraccion_basica": 1412, "pct_excedente": 15 },
+          { "desde": 35136, "hasta": 46575, "imp_fraccion_basica": 2678, "pct_excedente": 20 },
+          { "desde": 46575, "hasta": 62005, "imp_fraccion_basica": 4965, "pct_excedente": 25 },
+          { "desde": 62005, "hasta": 82679, "imp_fraccion_basica": 8823, "pct_excedente": 30 },
+          { "desde": 82679, "hasta": 109956, "imp_fraccion_basica": 15025, "pct_excedente": 35 },
+          { "desde": 109956, "hasta": null, "imp_fraccion_basica": 24572, "pct_excedente": 37 }
+        ] },
+      "2027": { "base_exenta_anual_usd": null, "tabla_tramos": null, "estado": "PENDIENTE-publicacion-SRI", "activo": false }
+    },
+    "gastos_personales": {
+      "ejercicio": 2026,
+      "canasta_familiar_basica_usd": 821.80,
+      "canasta_referencia": "enero-2026 (Boletin SRI NAC-COM-26-006)",
+      "porcentaje_rebaja": 18,
+      "canastas_por_cargas": { "0": 7, "1": 9, "2": 11, "3": 14, "4": 17, "5_o_mas": 20 },
+      "canastas_discapacidad_o_enfermedad_catastrofica": 100,
+      "rubros": ["vivienda", "educacion", "arte_cultura", "salud", "alimentacion", "vestimenta", "turismo"],
+      "valor_computable_comprobante": "SIN_IVA",
+      "valor_computable_nota": "Base imponible (subtotal sin IVA) por instruccion del contador; NO confirmado en texto oficial SRI (no hallado en fuentes consultadas 2026-12-09). Confrontar antes de produccion.",
+      "valor_computable_estado": "verificar",
+      "limite_individual_por_rubro": null,
+      "umbral_ingresos_para_rebaja_usd": null,
+      "carga_hijo_edad_max": 21,
+      "carga_ingreso_max_ref": "base_exenta_anual_usd",
+      "discapacidad_porcentaje_min": null,
+      "base_legal": "Boletin SRI NAC-COM-26-006 (proyeccion GP 2026); LRTI art. 36 (rebaja) - confrontar texto oficial",
+      "estado": "verificar-boletin-SRI-y-fuentes-secundarias",
+      "activo": true,
+      "pendientes": ["valor_computable_comprobante: SIN_IVA adoptado, confrontar texto oficial", "limite_individual_por_rubro (fuentes discrepan: ninguno vs. por rubro)", "umbral_ingresos_para_rebaja_usd", "discapacidad_porcentaje_min", "tratamiento de notas de credito", "definicion legal de turismo nacional registrado"],
+      "nota": "Rebaja = 18% x menor(gastos, canasta x n). Tope exacto = 821.80 x n (la prensa publico 5.752,80 en vez de 5.752,60 para n=7)."
+    },
+    "devolucion_iva_grupos_vulnerables": {
+      "activo": true,
+      "estado": "verificado-por-contador-2026-12-09",
+      "base_legal": "Art. 74 LRTI y normativa SRI vigente 2026 (5 rubros de primera necesidad), confirmado por el contador",
+      "formula_tope": "tope_mensual = factor_sbu x SBU del anio de la factura x iva_general/100 (2 x 482 x 15% = 144.60 en 2026)",
+      "factor_sbu": 2,
+      "sbu_origen": "laboral_iess.sbu_{anio}_usd",
+      "tercera_edad": { "activo": true, "edad_minima": 65, "pct_del_tope": 100, "estado": "verificar" },
+      "discapacidad": { "activo": true, "porcentaje_minimo": 30, "estado": "verificar",
+        "tramos": [
+          { "desde": 30, "hasta": 49, "pct_del_tope": 60 },
+          { "desde": 50, "hasta": 74, "pct_del_tope": 70 },
+          { "desde": 75, "hasta": 84, "pct_del_tope": 80 },
+          { "desde": 85, "hasta": 100, "pct_del_tope": 100 }
+        ] },
+      "rubros_primera_necesidad": ["VIVIENDA", "SALUD", "ALIMENTACION", "VESTIMENTA", "EDUCACION"],
+      "rubros_nota": "5 rubros vigentes 2026 verificados por el contador: Alimentacion, Vestimenta, Salud, Ensenanza (Educacion) y Construccion/Vivienda. Excluidos: transporte, movilidad, comunicacion, deporte, cultura (ARTE_CULTURA) y TURISMO.",
+      "identificacion_factura": "CEDULA_10",
+      "exportacion": { "requiere_consentimiento_titular": true, "incluir_datos_titular": false }
+    },
+    "tabla_retenciones_fuente": { "estado": "PENDIENTE-no-cargada", "activo": false },
+    "formulario_103": { "activo": true, "estado": "verificar", "agrupar_por": "codigo_concepto_retencion", "cuadre_tolerancia_centavos": 0, "cuenta_contable_retencion_renta": "Retención Renta por Pagar", "casilleros": null, "casilleros_nota": "PENDIENTE: numeracion de casilleros F103 no cargada; el consolidado se entrega por codigo de concepto." },
     "regimenes": {
       "GENERAL": {
         "nombre": "Régimen General - Persona Natural",
@@ -37,7 +112,8 @@
         "tarifa_retencion_renta_defecto": 1.0,
         "codigo_retencion_renta": "343",
         "leyenda_obligatoria": "Contribuyente Régimen RIMPE",
-        "comprobantes_autorizados": ["01", "04", "05", "07"]
+        "comprobantes_autorizados": ["01", "04", "05", "07"],
+        "estado": "verificar"
       },
       "RIMPE_NEGOCIO_POPULAR": {
         "nombre": "RIMPE - Negocio Popular",
@@ -45,13 +121,36 @@
         "tarifa_retencion_renta_defecto": 0.0,
         "codigo_retencion_renta": "332",
         "leyenda_obligatoria": "Contribuyente Negocio Popular - Régimen RIMPE",
-        "comprobantes_autorizados": ["02"]
+        "comprobantes_autorizados": ["02"],
+        "estado": "verificar"
       }
     }
+  },
+  "relacion_dependencia": {
+    "rdep": {
+      "estado": "verificar-XSD-del-SRI-sin-fecha-de-version",
+      "activo": true,
+      "base_legal": "ESQUEMA_RDEP.XSD publicado por el SRI (confrontar vigencia 2026 y ficha tecnica)",
+      "nombre_archivo": "RDEP{anio}.xml",
+      "encoding": "ISO-8859-1",
+      "modo_educacion_arte": "COMBINADO",
+      "pais_residencia_defecto": "593",
+      "residencia_trabajador_defecto": "01",
+      "aplica_convenio_defecto": "NA",
+      "tipo_trabajador_discap_no_aplica": "04",
+      "imp_rent_caus_despues_de_rebaja": true,
+      "formulas": {
+        "ingGravConEsteEmpl": { "suma": ["suelSal", "sobSuelComRemu", "partUtil", "intGrabGen", "impRentEmpl"], "resta": [] },
+        "basImp": { "suma": ["ingGravConEsteEmpl", "otrosIngRenGrav"], "resta": ["apoPerIess", "aporPerIessConOtrosEmpls", "exoDiscap", "exoTerEd"] }
+      },
+      "mapa_rubros_xml": { "vivienda": "deducVivienda", "salud": "deducSalud", "educacion": "deducEduca", "educacion_arte_cultura": "deducEducartcult", "alimentacion": "deducAliement", "vestimenta": "deducVestim", "arte_cultura": "deducArtycult", "turismo": "deduccionTurismo" }
+    },
+    "formulario_107": { "estado": "PENDIENTE-casilleros-no-cargados", "activo": false, "casilleros": null, "nota": "Numeracion de casilleros del F107 no verificada: cargar desde la ficha tecnica oficial; mientras tanto la estructura se genera con los nombres de campo del XSD RDEP." }
   },
   "laboral_iess": {
     "sbu_2026_usd": 482.00,
     "sbu_2027_usd": 500.00,
+    "sbu_2027": { "valor_usd": 500.00, "desde": "2027-01-01", "base_legal": "Decreto Ejecutivo 538 (verificar)", "estado": "PENDIENTE-acuerdo-ministerial-MDT", "activo": false },
     "decreto_sbu_2027": "Decreto Ejecutivo 538",
     "aporte_personal_iess": 9.45,
     "aporte_patronal_iess": 11.15,
@@ -63,6 +162,9 @@
     "bloqueo_borrado_fisico": true,
     "validacion_clave_acceso_49": true,
     "notificacion_brechas_spdp_horas": 72,
-    "resolucion_brechas": "SPDP-SPD-2026-0040-R"
+    "notificacion_brechas_estado": "verificar-sin-respaldo-en-paquete",
+    "resolucion_brechas": "SPDP-SPD-2026-0040-R",
+    "localstorage_modo": "auditoria",
+    "localstorage_lista_blanca": []
   }
 }

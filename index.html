@@ -42,7 +42,6 @@ tailwind.config={theme:{extend:{colors:{navy:{50:'#f0f4f8',100:'#d9e2ec',200:'#b
     </div>
     <div class="text-red-600 text-sm min-h-[1.2rem] mt-2 text-left" id="lerr"></div>
     <button class="btn btn-g w-full justify-center mt-4 py-3 text-base" onclick="doLogin()"><i class="fas fa-right-to-bracket"></i> Ingresar al sistema</button>
-    <button type="button" class="text-[11px] text-navy-700 underline mt-5" onclick="resetLoginUsuariosDemo()">Restablecer usuarios de acceso</button>
   </div>
 </div>
 
@@ -139,6 +138,10 @@ tailwind.config={theme:{extend:{colors:{navy:{50:'#f0f4f8',100:'#d9e2ec',200:'#b
           <a class="nav-a" data-s="cRet" onclick="navCli(event,'cRet')"><i class="fas fa-hand-holding-usd"></i> Retenciones</a>
           <a class="nav-a" data-s="cBanc" onclick="navCli(event,'cBanc')"><i class="fas fa-building-columns"></i> Bancarización</a>
           <a class="nav-a" data-s="cFormSRI" onclick="navCli(event,'cFormSRI')"><i class="fas fa-file-contract"></i> Formularios SRI</a>
+          <a class="nav-a" data-s="cAGP" data-no-cashier onclick="navV2(event,'cAGP')"><i class="fas fa-user-shield"></i> Anexo Gastos Personales</a>
+          <a class="nav-a" data-s="c107" data-no-cashier onclick="navV2(event,'c107')"><i class="fas fa-id-card"></i> Formulario 107 / RDEP</a>
+          <a class="nav-a" data-s="c103" data-no-cashier onclick="navV2(event,'c103')"><i class="fas fa-file-invoice"></i> Formulario 103</a>
+          <a class="nav-a" data-s="cDevIVA" data-no-cashier onclick="navV2(event,'cDevIVA')"><i class="fas fa-hand-holding-heart"></i> Devolución IVA Vulnerables</a>
         </div>
         <div class="seg-h" onclick="togSeg(this)"><i class="fas fa-chevron-down ch"></i> Cumplimiento normativo</div>
         <div class="seg-c">
@@ -2074,6 +2077,28 @@ tailwind.config={theme:{extend:{colors:{navy:{50:'#f0f4f8',100:'#d9e2ec',200:'#b
           </div>
         </section>
 
+        <!-- v2: Anexo GP / F107-RDEP / F103 / Devolución IVA -->
+        <section class="sec" id="sec-cAGP">
+          <h2 class="page-title text-xl text-navy-900 mb-1">Anexo de Gastos Personales</h2>
+          <p class="text-sm text-slate-500 mb-2">Consolidado por rubro desde compras clasificadas · cargas familiares · rebaja de IR · Solo contador (ROL_MATRIZ) · Parámetros: parametros_sri.json</p>
+          <div id="v2AGP" class="panel"></div>
+        </section>
+        <section class="sec" id="sec-c107">
+          <h2 class="page-title text-xl text-navy-900 mb-1">Formulario 107 / RDEP</h2>
+          <p class="text-sm text-slate-500 mb-2">Relación de dependencia · XML RDEP · Casilleros F107 pendientes de la ficha técnica oficial · Solo contador (ROL_MATRIZ)</p>
+          <div id="v2F107" class="panel"></div>
+        </section>
+        <section class="sec" id="sec-c103">
+          <h2 class="page-title text-xl text-navy-900 mb-1">Formulario 103</h2>
+          <p class="text-sm text-slate-500 mb-2">Retenciones en la fuente de IR por código de concepto · Solo compras de negocio (RUC) · Cuadre contra contabilidad · Solo contador (ROL_MATRIZ)</p>
+          <div id="v2F103" class="panel"></div>
+        </section>
+        <section class="sec" id="sec-cDevIVA">
+          <h2 class="page-title text-xl text-navy-900 mb-1">Devolución de IVA · Grupos Vulnerables</h2>
+          <p class="text-sm text-slate-500 mb-2">Tercera edad y discapacidad · Perfiles: solo Cédula, o RUC de persona natural que compra con su Cédula · Consentimiento LOPDP · Solo contador (ROL_MATRIZ)</p>
+          <div id="v2DevIVA" class="panel"></div>
+        </section>
+
         <!-- NÓMINA -->
         <section class="sec" id="sec-cNom">
           <h2 class="page-title text-xl text-navy-900 mb-1">Gestión de Nómina</h2>
@@ -2861,6 +2886,19 @@ tailwind.config={theme:{extend:{colors:{navy:{50:'#f0f4f8',100:'#d9e2ec',200:'#b
 <div class="toast-w" id="tw"></div>
 
 <script src="js/core-01.js"></script>
+<script>window.JAVTEFA_AGP_PARAMS_URL=window.JAVTEFA_F103_PARAMS_URL=window.JAVTEFA_DEVIVA_PARAMS_URL='parametros_sri.json';</script>
+<script src="js/clasificador-gastos-v2.js"></script>
+<script src="js/anexo-gp-107-rdep-v2.js"></script>
+<script src="js/formulario-103-v2.js"></script>
+<script src="js/devolucion-iva-vulnerables-v2.js"></script>
+<script>
+(function(){var V={cAGP:['JAVTEFA_AGP','v2AGP'],c107:['JAVTEFA_AGP','v2F107'],c103:['JAVTEFA_F103','v2F103'],cDevIVA:['JAVTEFA_DEVIVA','v2DevIVA']};
+window.navV2=function(e,s){navCli(e,s);var m=V[s],sec=document.getElementById('sec-'+s),h=m&&document.getElementById(m[1]),M=m&&window[m[0]];
+if(!h||!sec||!sec.classList.contains('on'))return;
+if(!M||typeof M.montarPanel!=='function'){h.textContent='Módulo no cargado: revise js/*-v2.js';return}
+['v2AGP','v2F107'].forEach(function(id){if(id!==m[1]){var o=document.getElementById(id);if(o)o.innerHTML=''}});
+h.innerHTML='';M.montarPanel(h)}})();
+</script>
 <script src="js/modulos-01-tributario-sri.js"></script>
 </body>
 <script src="js/modulos-02-caja-ventas.js"></script>
@@ -2944,7 +2982,8 @@ tailwind.config={theme:{extend:{colors:{navy:{50:'#f0f4f8',100:'#d9e2ec',200:'#b
 <script src="js/backup-firmas.js"></script>
 <script src="js/firmas.js"></script>
 <script src="js/api-cloud.js"></script>
-<script src="js/parches/blindaje-auditado.js"></script>
+<!-- blindaje v1 (js/parches/blindaje-auditado.js, conservado intacto) sustituido por v2: sin borrado fisico, cuarentena, clave 49 validada, parametros JSON -->
+<script src="js/blindaje-auditado-v2.js"></script>
 <script src="js/parches/boveda-firmas.js"></script>
 <script src="js/parches/vigia-normativo.js"></script>
 </html>
