@@ -1739,7 +1739,8 @@ async function importarTxtFacturasRecibidas(){
   const inp=document.getElementById('impTxtFile');
   if(!inp||!inp.files||!inp.files.length){toast('Seleccione un archivo TXT o CSV',true);return}
   const text=await window._leerTxtVarios(inp);
-  const rawLines=text.split(/\r?\n/).map(l=>l.trim()).filter(l=>l&&!l.startsWith('#')&&!l.startsWith('=='));
+  /*FIX-TXT-SRI2*/let rawLines=String(text).replace(/\u0000/g,'').split(/\r\n|\n|\r/).map(l=>l.replace(/^\uFEFF/,'').replace(/[ \r]+$/,'')).filter(l=>l.replace(/[\t;|,\s]/g,'')&&!/^\s*(#|==)/.test(l));
+  {const _nh=l=>l.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\s_"]+/g,''),_hi=rawLines.slice(0,15).findIndex(l=>{const k=_nh(l);return k.includes('rucemisor')&&k.includes('importetotal')});if(_hi>=0){const _h=_nh(rawLines[_hi]);rawLines=rawLines.slice(_hi).filter((l,i)=>i===0||_nh(l)!==_h)}}
   if(!rawLines.length){toast('Archivo vacío',true);return}
 
   // Detectar separador
@@ -1756,7 +1757,7 @@ async function importarTxtFacturasRecibidas(){
   let headerMap=null;
   const h0=splitLine(rawLines[0]).map(x=>x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''));
   const _ix=n=>h0.findIndex(c=>c.replace(/[\s_]+/g,'')===n),SRI={comp:_ix('comprobante'),serie:_ix('seriecomprobante'),ruc:_ix('rucemisor'),raz:_ix('razonsocialemisor'),fe:_ix('fechaemision'),rec:_ix('identificacionreceptor'),clave:_ix('claveacceso'),aut:_ix('numeroautorizacion'),tot:_ix('importetotal'),iva:_ix('iva'),sin:_ix('valorsinimpuestos')},esSRI=SRI.rec>=0&&SRI.ruc>=0&&SRI.tot>=0;
-  const isHeader=h0.some(c=>/fecha|ruc|razon|proveedor|total|base|iva|importe|documento|secuencial|clave/.test(c));
+  const isHeader=h0.some(c=>/fecha|ruc|razon|proveedor|total|base|iva|importe|documento|secuencial|clave/.test(c))&&!h0.some(c=>/^\d{10,}$/.test(c));
   if(isHeader){
     headerMap={};
     h0.forEach((c,i)=>{
@@ -1788,14 +1789,9 @@ async function importarTxtFacturasRecibidas(){
   function isCed(s){return /^\d{10}$/.test(String(s||'').replace(/\s/g,''))}
   function isClave(s){return /^\d{49}$/.test(String(s||'').replace(/\s/g,''))}
   function isDocNum(s){return /^\d{3}-\d{3}-\d{9}$/.test(String(s||'').trim())||/^\d{1,9}$/.test(String(s||'').trim())}
-  function isMoney(s){
-    const n=parseFloat(String(s||'').replace(/[$\s]/g,'').replace(',','.'));
-    return !isNaN(n)&&n>=0&&n<1e9&&String(s).length<15;
-  }
-  function money(s){
-    if(!isMoney(s))return 0;
-    return parseFloat(String(s).replace(/[$\s]/g,'').replace(',','.'))||0;
-  }
+  function _n(s){s=String(s==null?'':s).replace(/[$\s]/g,'');const c=s.lastIndexOf(','),p=s.lastIndexOf('.');if(c>=0&&p>=0)s=c>p?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'');else if(c>=0)s=s.replace(',','.');return /^-?\d+(\.\d+)?$/.test(s)?parseFloat(s):NaN}
+  function isMoney(s){const n=_n(s);return !isNaN(n)&&n>=0&&n<1e9&&String(s).length<15}
+  function money(s){const n=_n(s);return isNaN(n)?0:n}
   function isTipoComp(s){return /factura|nota\s*de\s*cr[eé]dito|nota\s*de\s*d[eé]bito|liquidaci[oó]n|comprobante|retenci[oó]n|tique|nota\s*de\s*venta/i.test(String(s||''))}
 
   /** Heurística: reconstruye fila del SRI aunque las columnas vengan en otro orden */
@@ -1883,7 +1879,7 @@ async function importarTxtFacturasRecibidas(){
     const parts=splitLine(rawLines[i]);
     if(parts.length<2){err++;continue}
     try{
-      if(esSRI&&/retenci|nota de cr|nota de d/i.test(parts.slice(0,4).concat(SRI.comp>=0?[parts[SRI.comp]]:[]).join('|'))){err++;logs.push('Fila '+(i+1)+': retención/nota — cárguela en el módulo Retenciones');continue}
+      if(esSRI&&/^\s*(retenci|notas?\s*de\s*(cr|d))/i.test(SRI.comp>=0?parts[SRI.comp]:parts[0])){err++;logs.push('Fila '+(i+1)+': retención/nota — cárguela en el módulo Retenciones');continue}
       const rec=esSRI?parseSRI(parts):parseRowParts(parts);
       // Debe tener al menos proveedor o ruc y un monto válido
       if((!rec.prov&&!rec.provIdent)||(rec.total<=0&&rec.base<=0)){err++;logs.push('Fila '+(i+1)+': sin monto o proveedor');continue}
