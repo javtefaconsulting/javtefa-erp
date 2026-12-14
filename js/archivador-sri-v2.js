@@ -1,15 +1,29 @@
-/* js/archivador-sri-v2.js · Archivo 7 años en DECLARACIONES SRI (facturas 01, liquidaciones 03, NC 04, ND 05, retenciones 07). Solo agrega: nunca borra ni reemplaza comprobantes. Cola de lotes persistida en IndexedDB. */
+/* js/archivador-sri-v2.js · Doble flujo para comprobantes de JAVTEFA Conector SRI:
+   (1) INGRESO al ERP: registro interno por cliente (IndexedDB 'reg:<ident>' + evento 'jv:sri-comprobantes' + hook opcional) para registros y auditoría; funciona aunque la carpeta de disco no esté autorizada.
+   (2) ARCHIVO 7 años en DECLARACIONES SRI con el árbol del estudio: <Carpeta cliente>\<Año>\<facturas emitidas | facturas recibidas>\<mes en minúsculas>\<xml | txt | ride>
+       (facturas 01, liquidaciones 03, NC 04, ND 05, guías 06, retenciones 07; el tipo va en el nombre del archivo: FAC_, NC_, RET_…; si el cliente ya tiene una rama propia del tipo, p. ej. «notas de credito emitidas», se respeta; códigos desconocidos → PENDIENTES_CLASIFICAR).
+   Carpeta del cliente: maestro del ERP por RUC → coincidencia inteligente con subcarpetas reales → carpeta nueva solo si no hay ninguna.
+   Si al llegar un lote la carpeta raíz no está vinculada o autorizada, se muestra un aviso con botón para elegirla; el lote queda en cola (IndexedDB) y se archiva al instante. Solo agrega: nunca borra ni reemplaza comprobantes. */
 (function () {
   'use strict';
   var MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   var MAPA = 'jv_carpetas_sri', MAN = 'MANIFIESTO_INTEGRIDAD.json', pend = [], vistos = {}, ocupado = false, espera = 0, firma = '', aviso = null, campo = null, info = { ajenos: [], sinCarpeta: false, sinPermiso: false };
-  var TIPOS = { '01': ['Factura', 'FAC', 'facturas'], '03': ['Liquidación de compra', 'LC', 'liquidaciones de compra'], '04': ['Nota de crédito', 'NC', 'notas de credito'], '05': ['Nota de débito', 'ND', 'notas de debito'], '07': ['Retención', 'RET', 'retenciones'] };
+    var TIPOS = { '01': ['Factura', 'FAC', 'facturas', '01_Facturas'], '03': ['Liquidación de compra', 'LC', 'liquidaciones de compra', '03_Liquidaciones_Compra'], '04': ['Nota de crédito', 'NC', 'notas de credito', '04_Notas_Credito'], '05': ['Nota de débito', 'ND', 'notas de debito', '05_Notas_Debito'], '06': ['Guía de remisión', 'GR', 'guias de remision', '06_Guias_Remision'], '07': ['Retención', 'RET', 'retenciones', '07_Retenciones'] };
+  var CAB = ['RUC_EMISOR', 'RAZON_SOCIAL_EMISOR', 'TIPO_COMPROBANTE', 'SERIE_COMPROBANTE', 'CLAVE_ACCESO', 'FECHA_AUTORIZACION', 'FECHA_EMISION', 'IDENTIFICACION_RECEPTOR', 'VALOR_SIN_IMPUESTOS', 'IVA', 'IMPORTE_TOTAL', 'NUMERO_DOCUMENTO_MODIFICADO'], ingeridos = {};
+  function dig(s) { return String(s || '').replace(/\D/g, ''); }
+  function fila2txt(f) { return f.map(function (v) { return String(v).replace(/[\t\r\n]+/g, ' '); }).join('\t'); }
   function cli() { return (typeof activeCli !== 'undefined' && activeCli) || null; }
   function say(m, er) { try { toast(esc(m), er); } catch (e) { console.log(m); } }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function limpio(s) { return String(s || '').replace(/[<>:"\/\\|?*\x00-\x1f]/g, ' ').replace(/[. ]+$/, '').trim(); }
   function mapa() { try { return JSON.parse(localStorage.getItem(MAPA)) || {}; } catch (e) { return {}; } }
   function recordar(id, n) { var m = mapa(); m[id] = n; localStorage.setItem(MAPA, JSON.stringify(m)); }
+  /* Elemento de cola: Uint8Array (formato anterior) o { b: XML, pdf: RIDE, linea: fila TXT, cab: cabecera TXT } */
+  function bytesDe(it) { return it instanceof Uint8Array ? it : it.b; }
+  function pdfBytes(s) { /* base64 → Uint8Array; solo si realmente es un PDF (%PDF) */
+    if (typeof s !== 'string' || !s) return null;
+    try { var t = atob(s), u = new Uint8Array(t.length); for (var i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u[0] === 0x25 && u[1] === 0x50 && u[2] === 0x44 && u[3] === 0x46 ? u : null; } catch (e) { return null; }
+  }
 
   /* Carpeta raíz persistida en IndexedDB */
   function kv(k, v) {
@@ -36,38 +50,64 @@
   }
   async function permitido(h) { return !!h && (await h.queryPermission({ mode: 'readwrite' })) === 'granted'; }
 
-  /* Cliente → carpeta: guardada, por RUC/cédula, por nombre (se confirma) o nueva */
+  /* Cliente → carpeta: 1) maestro del ERP por RUC, 2) coincidencia inteligente con subcarpetas reales, 3) carpeta nueva solo si no hay ninguna */
+  var TRATO = /^(sr|sra|srta|sres|srs|ing|lic|dr|dra|don|dona|abg|econ|arq|cpa|mgs|msc|tlgo|ab|eco|prof)$/;
   function palabras(s) {
     return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/)
-      .filter(function (p) { return p.length > 1 && !/^(sr|sra|srta|ing|lic|dr|dra|don)$/.test(p); });
+      .filter(function (p) { return p.length > 1 && !TRATO.test(p); });
   }
-  async function carpetaCliente(raiz, c) {
-    var id = String(c.ident || '').replace(/\D/g, ''), g = mapa()[id];
-    if (g) return raiz.getDirectoryHandle(g, { create: true });
-    var dirs = [];
-    for await (var e of raiz.values()) if (e.kind === 'directory') dirs.push(e.name);
+  function maestro(id, c) { /* nombre de carpeta configurado para ese RUC (mapa guardado, ficha del cliente, maestro de clientes del ERP o hook) */
+    var m = mapa(), n = m[id] || m[id.slice(0, 10)] || '', campos = ['carpetaSri', 'carpeta_sri', 'carpetaSRI', 'carpeta'];
+    var de = function (o) { if (o) for (var i = 0; i < campos.length; i++) if (typeof o[campos[i]] === 'string' && limpio(o[campos[i]])) return limpio(o[campos[i]]); return ''; };
+    if (!n && c && dig(c.ident).slice(0, 10) === id.slice(0, 10)) n = de(c);
+    if (!n) try {
+      var lst = window.clientes || (typeof clientes !== 'undefined' ? clientes : null), arr = lst ? (Array.isArray(lst) ? lst : Object.keys(lst).map(function (k) { return lst[k]; })) : [];
+      for (var i = 0; i < arr.length && !n; i++) { var q = arr[i] || {}; if (dig(q.ident || q.ruc || q.cedula || q.identificacion).slice(0, 10) === id.slice(0, 10)) n = de(q); }
+    } catch (e) {}
+    if (!n && typeof window.JAVTEFA_ERP_carpetaPorRuc === 'function') try { n = limpio(window.JAVTEFA_ERP_carpetaPorRuc(id) || ''); } catch (e) {}
+    return n;
+  }
+  async function carpetaCliente(raiz, c, r) {
+    var id = dig(c.ident), m = mapa(), g = maestro(id, c);
+    if (g) { if (r) r.carpeta = g; return raiz.getDirectoryHandle(g, { create: true }); }
+    var dirs = [], ocup = Object.keys(m).filter(function (k) { return k !== id; }).map(function (k) { return m[k]; });
+    for await (var e of raiz.values()) if (e.kind === 'directory' && ocup.indexOf(e.name) < 0 && !/^[.$]/.test(e.name) && e.name !== 'PENDIENTES_CLASIFICAR') dirs.push(e.name);
     var porId = dirs.filter(function (d) { return id.length >= 10 && d.indexOf(id.slice(0, 10)) >= 0; });
-    var mias = palabras(c.nombre);
-    var porNom = dirs.filter(function (d) { var p = palabras(d); return p.length > 1 && p.every(function (x) { return mias.indexOf(x) >= 0; }); });
-    var n = porId.length === 1 ? porId[0] : null;
-    if (!n && porNom.length === 1 && confirm('¿La carpeta «' + porNom[0] + '» corresponde a ' + c.nombre + ' (' + id + ')?')) n = porNom[0];
-    if (!n) n = limpio(prompt('Carpeta para ' + c.nombre + ' (' + id + '). Escriba una existente o el nombre de la nueva:', c.nombre));
+    var n = porId.length === 1 ? porId[0] : null, nueva = false;
+    if (!n) { /* el nombre legal del SRI (APELLIDOS NOMBRES) contra el nombre corto de la carpeta («Sr. Inti Chico»): sin tratos, ≥2 palabras en común; gana la mejor y única */
+      var mias = palabras(c.nombre).filter(function (x) { return x.length > 2; }), mejor = 0, emp = [];
+      dirs.forEach(function (d) {
+        var pd = palabras(d).filter(function (x) { return x.length > 2; }), com = pd.filter(function (x) { return mias.indexOf(x) >= 0; }).length;
+        if (com < 2) return;
+        var sc = com * 10 + (com === pd.length ? 5 : 0) - (pd.length - com);
+        if (sc > mejor) { mejor = sc; emp = [d]; } else if (sc === mejor) emp.push(d);
+      });
+      if (emp.length === 1) n = emp[0];
+      else if (emp.length > 1 && r) r.avisos.push('Varias carpetas coinciden con «' + c.nombre + '» (' + emp.join(', ') + '): se creó una nueva. Fije la correcta en el selector de carpeta del cliente.');
+    }
+    if (!n) { n = limpio(c.nombre); nueva = true; } /* ninguna coincide: cliente nuevo */
     if (!n) throw new Error('Sin carpeta asignada para ' + c.nombre);
     recordar(id, n);
+    if (r) { r.carpeta = n; if (nueva) r.avisos.push('Carpeta nueva creada para ' + c.nombre + ': «' + n + '».'); }
     return raiz.getDirectoryHandle(n, { create: true });
   }
 
   function leer(bytes, c) {
     var parse = function (t) { return new DOMParser().parseFromString(t, 'text/xml'); };
     var val = function (n, t) { var x = n.getElementsByTagName(t)[0]; return x ? x.textContent.trim() : ''; };
-    var d = parse(new TextDecoder().decode(bytes)), estado = val(d, 'estado'), fAut = val(d, 'fechaAutorizacion');
+    var tx = new TextDecoder().decode(bytes), d = parse(tx), estado = val(d, 'estado'), fAut = val(d, 'fechaAutorizacion');
     var inner = val(d, 'comprobante'), f = inner ? parse(inner) : d;
     var k = val(f, 'claveAcceso'), fe = val(f, 'fechaEmision').split('/');
-    var T = TIPOS[k.substr(8, 2)];
-    if (!/^\d{49}$/.test(k) || !T || fe.length !== 3 || !MES[fe[1] - 1]) return { err: 'comprobante ilegible o tipo no archivable' };
+    var tp = k.substr(8, 2), T = TIPOS[tp], okK = /^\d{49}$/.test(k);
+    if (okK && tp === '06' && fe.length !== 3) fe = [k.substr(0, 2), k.substr(2, 2), k.substr(4, 4)]; /* la guía no trae fechaEmision: sale de la clave (ddmmaaaa) */
+    if (!okK || (T && (fe.length !== 3 || !MES[fe[1] - 1]))) return { err: 'comprobante ilegible o tipo no archivable' };
     if (estado ? estado !== 'AUTORIZADO' : !f.getElementsByTagName('ds:Signature').length) return { err: 'sin autorización ni firma' };
-    var yo = String(c.ident || '').replace(/\D/g, '').slice(0, 10), ruc = val(f, 'ruc'), tp = k.substr(8, 2),
-      C = { '03': ['identificacionProveedor', 'razonSocialProveedor'], '07': ['identificacionSujetoRetenido', 'razonSocialSujetoRetenido'] }[tp] || ['identificacionComprador', 'razonSocialComprador'], comp = val(f, C[0]);
+    var yo = String(c.ident || '').replace(/\D/g, '').slice(0, 10), ruc = val(f, 'ruc');
+    if (!T) { /* código desconocido: va a PENDIENTES_CLASIFICAR del cliente (emisor en la clave o RUC del cliente dentro del XML) */
+      if (!(yo.length === 10 && (k.substr(10, 10) === yo || tx.indexOf(yo) >= 0))) return { err: 'pertenece a otro RUC' };
+      return { pend: true, clave: k, tp: tp, base: limpio('COD' + tp + '_' + k) };
+    }
+    var C = { '03': ['identificacionProveedor', 'razonSocialProveedor'], '06': ['identificacionDestinatario', 'razonSocialDestinatario'], '07': ['identificacionSujetoRetenido', 'razonSocialSujetoRetenido'] }[tp] || ['identificacionComprador', 'razonSocialComprador'], comp = val(f, C[0]);
     var dir = yo.length === 10 && ruc.slice(0, 10) === yo ? T[2] + ' emitidas' : yo.length === 10 && comp.slice(0, 10) === yo ? T[2] + ' recibidas' : null;
     if (!dir) return { err: 'pertenece a otro RUC' };
     var iva = tp === '07' ? 0 : Array.from(f.getElementsByTagName(tp === '05' ? 'impuesto' : 'totalImpuesto')).filter(function (t) { return val(t, 'codigo') === '2'; })
@@ -79,8 +119,10 @@
       return [val(x, 'cantidad'), val(x, 'descripcion'), val(x, 'precioUnitario'), val(x, 'precioTotalSinImpuesto')];
     });
     var total = tp === '07' ? Array.from(f.getElementsByTagName('impuesto')).reduce(function (s, t) { return s + Number(val(t, 'valorRetenido') || 0); }, 0).toFixed(2)
-      : val(f, { '04': 'valorModificacion', '05': 'valorTotal' }[tp] || 'importeTotal');
-    return { clave: k, anio: fe[2], mes: MES[fe[1] - 1], dir: dir, base: limpio(iso + '_' + serie + '_' + k), det: det,
+      : tp === '06' ? '0.00' : val(f, { '04': 'valorModificacion', '05': 'valorTotal' }[tp] || 'importeTotal');
+    var rol = /emitidas$/.test(dir) ? 'emitidas' : 'recibidas';
+    return { clave: k, tp: tp, iso: iso, rol: rol, anio: fe[2], mes: MES[fe[1] - 1], dir: dir,
+      base: limpio(T[1] + '_' + iso + '_' + serie + '_' + k), det: det,
       fila: [ruc, val(f, 'razonSocial'), T[0], serie, k, fAut, fe.join('/'), comp, val(f, 'totalSinImpuestos') || '0.00', iva.toFixed(2), total, val(f, 'numDocModificado')],
       comprador: val(f, C[1]) };
   }
@@ -106,59 +148,134 @@
   }
   function sub(dir, n) { return dir.getDirectoryHandle(n, { create: true }); }
 
+  /* Códigos de comprobante no reconocidos: se guardan aparte (XML, RIDE y TXT) y el lote continúa */
+  async function pendientes(base, lista, r) {
+    if (!lista.length) return;
+    var dp, nombres = [];
+    try { dp = await sub(base, 'PENDIENTES_CLASIFICAR'); for await (var n of dp.keys()) nombres.push(n); }
+    catch (e) { r.avisos.push('No se pudo abrir PENDIENTES_CLASIFICAR: ' + e.message); return; }
+    for (var x of lista) {
+      try {
+        var h = await sha(x.bytes), igual = null, nom, cand = nombres.filter(function (q) { return q.indexOf(x.clave) >= 0 && /\.xml$/i.test(q); });
+        for (var q of cand) if (await sha((await archivo(dp, q)) || new Uint8Array()) === h) igual = q;
+        if (igual) { nom = igual; r.ya++; }
+        else {
+          nom = cand.length ? x.base + '_v' + h.slice(0, 8) + '.xml' : x.base + '.xml';
+          await grabar(dp, nom, x.bytes);
+          if (await sha(await archivo(dp, nom)) !== h) throw new Error('Hash no coincide al grabar ' + nom);
+          nombres.push(nom); r.pend++;
+          if (x.linea) await grabar(dp, nom.replace(/\.xml$/i, '.txt'), (x.cab ? x.cab + '\r\n' : '') + x.linea);
+        }
+        var pn = nom.replace(/\.xml$/i, '.pdf');
+        if (x.pdf && !(await archivo(dp, pn))) { await grabar(dp, pn, x.pdf); r.pdfs++; }
+      } catch (e) { r.avisos.push('PENDIENTES_CLASIFICAR no guardó ' + x.clave + ': ' + e.message); }
+    }
+  }
+
   async function archivar(raiz, c, lista) {
-    var r = { nuevas: 0, ya: 0, avisos: [] }, grupos = {};
-    lista.forEach(function (b) {
-      var x = leer(b, c);
+    var r = { nuevas: 0, ya: 0, pend: 0, pdfs: 0, txts: 0, avisos: [], rutas: {}, carpeta: '' }, grupos = {}, aparte = [], validos = [];
+    lista.forEach(function (it) {
+      var b = bytesDe(it), x = leer(b, c);
       if (x.err) return r.avisos.push('Omitida: ' + x.err);
-      x.bytes = b; (grupos[[x.anio, x.dir, x.mes].join('/')] = grupos[[x.anio, x.dir, x.mes].join('/')] || []).push(x);
+      x.bytes = b; x.pdf = it.pdf || null; x.linea = it.linea || ''; x.cab = it.cab || '';
+      if (x.pend) return aparte.push(x);
+      validos.push(x);
     });
-    if (!Object.keys(grupos).length) return r;
-    var base = await carpetaCliente(raiz, c);
+    if (!validos.length && !aparte.length) return r;
+    var base = await carpetaCliente(raiz, c, r), ramas = {};
+    /* Rama: facturas emitidas | facturas recibidas. Otros tipos van a la misma rama, salvo que el año ya tenga una rama propia (p. ej. «notas de credito emitidas») */
+    for (var x0 of validos) {
+      var kr = x0.anio + '|' + x0.tp + '|' + x0.rol;
+      if (!(kr in ramas)) {
+        ramas[kr] = 'facturas ' + x0.rol;
+        if (x0.tp !== '01') try { var da = await base.getDirectoryHandle(x0.anio), pr = TIPOS[x0.tp][2] + ' ' + x0.rol; await da.getDirectoryHandle(pr); ramas[kr] = pr; } catch (e) {}
+      }
+      x0.ruta = [x0.anio, ramas[kr], x0.mes];
+      (grupos[x0.ruta.join('/')] = grupos[x0.ruta.join('/')] || []).push(x0);
+    }
     for (var g in grupos) {
       var d = base;
       for (var p of g.split('/')) d = await sub(d, p);
       var dx = await sub(d, 'xml'), dr = await sub(d, 'ride'), dt = await sub(d, 'txt');
       var prev = await archivo(d, MAN), man = prev ? JSON.parse(new TextDecoder().decode(prev)) : { comprobantes: {} };
-      var nombres = [], filas = [];
+      var nombres = [], filas = [], lineas = [];
       for await (var n of dx.keys()) nombres.push(n);
       for (var x of grupos[g]) {
-        var nom = nombres.find(function (m) { return m.indexOf(x.clave) >= 0 && /\.xml$/i.test(m); }) || x.base + '.xml';
-        var disco = await archivo(dx, nom), reg = man.comprobantes[x.clave], h = await sha(x.bytes);
-        if (disco) {
-          var hd = await sha(disco); r.ya++;
-          if (reg && reg.sha256 !== hd) { r.avisos.push('ALTERADA en disco: ' + x.clave); continue; }
-          if (hd !== h) r.avisos.push('Ya preservada con contenido distinto al recibido: ' + x.clave);
-          h = hd;
-        } else {
-          if (reg && reg.sha256 !== h) { r.avisos.push('FALTA el XML y el recibido no coincide con el manifiesto: ' + x.clave); continue; }
+        /* Dedupe: misma clave + mismo SHA-256 = idéntico (se conserva intacto); clave igual con hash distinto = versión nueva junto a la original */
+        var reg = man.comprobantes[x.clave], h = await sha(x.bytes), igual = null, alt = false, nom, cambio = false, hs = {};
+        var cand = nombres.filter(function (q) { return q.indexOf(x.clave) >= 0 && /\.xml$/i.test(q); });
+        for (var q of cand) {
+          var hq = hs[q] = await sha((await archivo(dx, q)) || new Uint8Array());
+          if (hq === h) igual = q;
+          if (reg && q === reg.archivo && hq !== reg.sha256) alt = true;
+        }
+        if (alt) { r.avisos.push('ALTERADA en disco: ' + x.clave); continue; }
+        if (igual) { nom = igual; r.ya++; }
+        else {
+          if (!cand.length && reg && reg.sha256 !== h) { r.avisos.push('FALTA el XML y el recibido no coincide con el manifiesto: ' + x.clave); continue; }
+          nom = cand.length ? x.base + '_v' + h.slice(0, 8) + '.xml' : x.base + '.xml';
           await grabar(dx, nom, x.bytes);
           if (await sha(await archivo(dx, nom)) !== h) throw new Error('Hash no coincide al grabar ' + nom);
-          nombres.push(nom); r.nuevas++; filas.push(x.fila);
+          nombres.push(nom); r.nuevas++; filas.push(x.fila); if (x.linea) lineas.push(x.linea);
+          if (cand.length) r.avisos.push('Misma clave con contenido distinto: se agregó como versión nueva y la original queda intacta: ' + x.clave);
         }
-        var rn = nom.replace(/\.xml$/i, '.html');
-        if (!(await archivo(dr, rn))) await grabar(dr, rn, ride(x));
-        if (!reg) {
-          man.comprobantes[x.clave] = { archivo: nom, sha256: h, archivado: new Date().toISOString() };
-          await grabar(d, MAN, JSON.stringify(man, null, 2));
-        }
-      }
-      if (filas.length) {
-        var cab = ['RUC_EMISOR', 'RAZON_SOCIAL_EMISOR', 'TIPO_COMPROBANTE', 'SERIE_COMPROBANTE', 'CLAVE_ACCESO', 'FECHA_AUTORIZACION', 'FECHA_EMISION', 'IDENTIFICACION_RECEPTOR', 'VALOR_SIN_IMPUESTOS', 'IVA', 'IMPORTE_TOTAL', 'NUMERO_DOCUMENTO_MODIFICADO'];
-        await grabar(dt, 'lote_' + new Date().toISOString().replace(/[:.]/g, '-') + '.txt',
-          [cab].concat(filas).map(function (f) { return f.map(function (v) { return String(v).replace(/[\t\r\n]+/g, ' '); }).join('\t'); }).join('\r\n'));
+        var rn = nom.replace(/\.xml$/i, '.html'), pn = nom.replace(/\.xml$/i, '.pdf'), tn = nom.replace(/\.xml$/i, '.txt');
+        r.rutas[x.clave] = [r.carpeta].concat(x.ruta, nom).join('\\');
+        if (x.pdf) { if (!(await archivo(dr, pn))) { await grabar(dr, pn, x.pdf); r.pdfs++; } } /* RIDE oficial (PDF) del SRI */
+        else if (!(await archivo(dr, rn))) await grabar(dr, rn, ride(x));                        /* sin PDF: representación generada desde el XML */
+        if (!(await archivo(dt, tn))) { await grabar(dt, tn, CAB.join('\t') + '\r\n' + (x.linea || fila2txt(x.fila))); r.txts++; } /* TXT propio de cada comprobante */
+        if (!reg) { reg = man.comprobantes[x.clave] = { archivo: igual || cand[0] || nom, sha256: igual || !cand.length ? h : hs[cand[0]], archivado: new Date().toISOString() }; cambio = true; }
+        if (!igual && cand.length) { (reg.versiones = reg.versiones || []).push({ archivo: nom, sha256: h, archivado: new Date().toISOString() }); cambio = true; }
+        if (cambio) await grabar(d, MAN, JSON.stringify(man, null, 2));
       }
     }
+    await pendientes(base, aparte, r);
     return r;
   }
 
-  async function ejecutar(raiz, c, lista) {
+  /* FLUJO 1 · Ingreso al ERP: registro interno por cliente para registros automáticos y auditoría. Idempotente por clave de acceso. */
+  function registro(c, x) {
+    var v = x.fila;
+    return { clave: x.clave, codigo: x.tp, tipo: v[2], serie: v[3], rol: x.rol, fechaEmision: x.iso, fechaAutorizacion: v[5], rucEmisor: v[0], emisor: v[1],
+      receptorId: v[7], receptor: x.comprador, subtotal: Number(v[8]) || 0, iva: Number(v[9]) || 0, total: Number(v[10]) || 0, docModificado: v[11] || '',
+      cliente: dig(c.ident), ingresado: new Date().toISOString() };
+  }
+  async function ingresar(c, lista) {
+    var id = dig(c.ident), nuevos = [], rec = {};
+    lista.forEach(function (it) {
+      var x = leer(bytesDe(it), c);
+      if (!x.err && !x.pend && !ingeridos[id + ':' + x.clave]) { var q = registro(c, x); nuevos.push(q); rec[x.clave] = q; }
+    });
+    if (!nuevos.length) return 0;
+    var prev = (await kv('reg:' + id)) || {};
+    nuevos.forEach(function (q) { prev[q.clave] = Object.assign({}, q, prev[q.clave] || {}, { ingresado: (prev[q.clave] || {}).ingresado || q.ingresado }); });
+    await kv('reg:' + id, prev);
+    nuevos.forEach(function (q) { ingeridos[id + ':' + q.clave] = 1; });
+    try { window.dispatchEvent(new CustomEvent('jv:sri-comprobantes', { detail: { cliente: id, comprobantes: nuevos } })); } catch (e) {}
+    if (typeof window.JAVTEFA_ERP_ingresarComprobantes === 'function') try { await window.JAVTEFA_ERP_ingresarComprobantes(c, nuevos); } catch (e) { say('El ERP rechazó el ingreso automático: ' + e.message, true); }
+    try { bit('Ingreso SRI → ERP', c.nombre + ': ' + nuevos.length + ' comprobante(s) registrados'); } catch (e) {}
+    return nuevos.length;
+  }
+  async function ubicar(c, rutas) { /* anota en el registro dónde quedó cada archivo en disco */
+    var id = dig(c.ident), prev = await kv('reg:' + id), ch = 0;
+    if (!prev) return;
+    Object.keys(rutas).forEach(function (k) { if (prev[k] && prev[k].archivo !== rutas[k]) { prev[k].archivo = rutas[k]; ch = 1; } });
+    if (ch) await kv('reg:' + id, prev);
+  }
+  window.JV_SRI_REGISTRO = { /* para el módulo de auditoría */
+    obtener: function (ident) { return kv('reg:' + dig(ident)).then(function (r) { return Object.keys(r || {}).map(function (k) { return r[k]; }); }); }
+  };
+
+  async function ejecutar(raiz, c, lista, ack) {
+    try { await ingresar(c, lista); } catch (e) { say('No se pudo registrar en el ERP: ' + e.message, true); }
     var tarea = function () { return archivar(raiz, c, lista); };
     try {
       var r = await (navigator.locks ? navigator.locks.request('jv-archivo', tarea) : tarea());
-      var m = 'Archivo SRI · ' + c.nombre + ': ' + r.nuevas + ' nueva(s), ' + r.ya + ' ya preservada(s)';
+      try { await ubicar(c, r.rutas); } catch (e) {}
+      var m = 'Archivo SRI · ' + c.nombre + (r.carpeta ? ' → «' + r.carpeta + '»' : '') + ': ' + r.nuevas + ' nuevos archivados · ' + r.ya + ' idénticos omitidos (ya preservados)' + (r.pdfs ? ' · ' + r.pdfs + ' RIDE (PDF)' : '') + (r.txts ? ' · ' + r.txts + ' TXT' : '') + (r.pend ? ' · ' + r.pend + ' a PENDIENTES_CLASIFICAR' : '');
       try { bit('Archivador SRI', m + ' · ' + r.avisos.length + ' aviso(s)'); } catch (e) {}
       if (r.avisos.length) alert(m + '\n\n' + r.avisos.slice(0, 15).join('\n') + (r.avisos.length > 15 ? '\n… y ' + (r.avisos.length - 15) + ' más' : '')); else say(m);
+      if (ack) try { window.postMessage({ source: 'JAVTEFA_ERP', type: 'ACK', estado: 'ARCHIVADO', resumen: m }, '*'); } catch (e) {}
       return true;
     } catch (e) { say('No se completó el archivado: ' + e.message, true); return false; }
   }
@@ -169,15 +286,42 @@
     try {
       await listo;
       var h = await idb(), mios = [], ajenos = [], malos = 0;
-      pend[0].forEach(function (b) { var e = leer(b, c).err; if (!e) mios.push(b); else if (e === 'pertenece a otro RUC') ajenos.push(b); else malos++; });
+      pend[0].forEach(function (b) { var e = leer(bytesDe(b), c).err; if (!e) mios.push(b); else if (e === 'pertenece a otro RUC') ajenos.push(b); else malos++; });
       if (ajenos.length && aviso !== c.ident + ':' + ajenos.length) { aviso = c.ident + ':' + ajenos.length; say(ajenos.length + ' comprobante(s) son de otro RUC distinto al de ' + c.nombre + '. Siguen en cola (no se descartaron): entre al cliente correspondiente para archivarlos.', true); }
       if (malos) say(malos + ' archivo(s) del lote no son comprobantes archivables y se omitieron.', true);
-      if (mios.length && (!h || !(await permitido(h)) || !(await ejecutar(h, c, mios)))) return;
+      if (mios.length) try { await ingresar(c, mios); } catch (e) { say('No se pudo registrar en el ERP: ' + e.message, true); } /* flujo ERP: no depende de la carpeta */
+      if (mios.length && (!h || !(await permitido(h)) || !(await ejecutar(h, c, mios, true)))) return;
       if (!mios.length && !malos && pend.length === 1) return;
       pend.shift();
       if (ajenos.length) pend.push(ajenos);
       if (mios.length || malos) await guardarCola();
     } finally { ocupado = false; }
+  }
+
+  /* Aviso visible cuando hay lotes en cola y la carpeta raíz no está vinculada o autorizada: el clic da el gesto que exige el navegador */
+  var banner = null;
+  function ocultarBanner() { if (banner && banner.parentNode) banner.parentNode.removeChild(banner); banner = null; }
+  async function pedirCarpeta() {
+    try {
+      var h = await idb();
+      if (!h) h = await vincular();
+      else if ((await h.requestPermission({ mode: 'readwrite' })) !== 'granted') return say('Sin permiso de escritura: el lote sigue en cola.', true);
+      if (!h) return;
+      ocultarBanner(); say('Carpeta lista: archivando el lote recibido…'); vaciar();
+    } catch (e) { if (e.name !== 'AbortError') say(e.message, true); }
+  }
+  function mostrarBanner(nueva) {
+    if (banner) return;
+    banner = document.createElement('div');
+    banner.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99999;background:#7a1f1f;color:#fff;padding:12px 16px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.35);display:flex;gap:12px;align-items:center;max-width:92vw;font-size:14px';
+    var t = document.createElement('span'); t.textContent = (nueva ? 'Llegó un lote de comprobantes del SRI. ' : 'Hay comprobantes del SRI en cola. ') + 'Seleccione la carpeta «DECLARACIONES SRI» para guardarlos (no se pierden mientras tanto).';
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Seleccionar carpeta ahora'; b.style.cssText = 'background:#fff;color:#7a1f1f;font-weight:700;padding:8px 12px;border-radius:8px;white-space:nowrap';
+    b.onclick = pedirCarpeta; banner.appendChild(t); banner.appendChild(b); document.body.appendChild(banner);
+  }
+  async function revisarAcceso() {
+    if (!pend.length) return ocultarBanner();
+    var h = await idb().catch(function () { return null; });
+    if (h && await permitido(h).catch(function () { return false; })) ocultarBanner(); else mostrarBanner(false);
   }
 
   async function boton() {
@@ -204,10 +348,13 @@
     vistos[d.lote.id] = 1;
     Promise.all([listo, idb().catch(function () { return null; })]).then(async function (r) {
       var h = r[1];
-      pend.push((d.lote.items || []).filter(function (i) { return i && typeof i.xml === 'string'; }).map(function (i) { return new TextEncoder().encode(i.xml); }));
+      var cab = typeof d.lote.cab === 'string' ? d.lote.cab : '';
+      pend.push((d.lote.items || []).filter(function (i) { return i && typeof i.xml === 'string'; }).map(function (i) {
+        return { b: new TextEncoder().encode(i.xml), pdf: pdfBytes(i.pdf), linea: typeof i.linea === 'string' ? i.linea : '', cab: cab };
+      }));
       await guardarCola();
-      if (!h) say('Lote en cola: vincule la carpeta con «Vincular carpeta raíz».', true);
-      else if (!(await permitido(h))) say('Lote pendiente de archivar: pulse «Archivar en DECLARACIONES SRI» para reconectar.', true);
+      if (!h || !(await permitido(h).catch(function () { return false; }))) mostrarBanner(true); /* lote ya guardado en la cola: nada se pierde */
+      vaciar(); /* archiva al instante si hay cliente activo y carpeta autorizada */
     });
   });
 
@@ -219,15 +366,27 @@
     btn('Archivar en DECLARACIONES SRI (7 años)', boton);
     if (id === 'sec-cDash') {
       btn('Vincular carpeta raíz', function () { vincular().catch(function (e) { if (e.name !== 'AbortError') say(e.message, true); }); });
-      campo = document.createElement('input'); campo.className = 'inp'; campo.style.maxWidth = '260px'; campo.placeholder = 'Carpeta SRI del cliente (automática)';
-      campo.onchange = function () { var c = cli(); if (c) { recordar(String(c.ident || '').replace(/\D/g, ''), limpio(campo.value)); say('Carpeta del cliente guardada.'); } };
+      campo = document.createElement('select'); campo.className = 'inp'; campo.style.maxWidth = '260px'; campo.title = 'Carpeta SRI del cliente (opcional: ajustar)';
+      campo.onchange = function () { var c = cli(); if (c) { recordar(String(c.ident || '').replace(/\D/g, ''), limpio(campo.value)); say(campo.value ? 'Carpeta del cliente guardada.' : 'Carpeta automática activada.'); } };
       box.appendChild(campo);
     }
     s.insertBefore(box, s.firstChild);
   });
-  setInterval(function () {
+  async function llenar() { /* selector: subcarpetas reales de DECLARACIONES SRI */
     var c = cli();
-    if (campo && document.activeElement !== campo) campo.value = c ? mapa()[String(c.ident || '').replace(/\D/g, '')] || '' : '';
+    if (!campo || !c || document.activeElement === campo) return;
+    var id = String(c.ident || '').replace(/\D/g, ''), act = mapa()[id] || '', dirs = [];
+    try { var h = await idb(); if (h && await permitido(h)) for await (var e of h.values()) if (e.kind === 'directory') dirs.push(e.name); } catch (e) {}
+    if (act && dirs.indexOf(act) < 0) dirs.push(act);
+    var f = id + '|' + act + '|' + dirs.join('|');
+    if (f === firma) return;
+    firma = f; campo.textContent = '';
+    [['', 'Carpeta automática']].concat(dirs.map(function (d) { return [d, d]; })).forEach(function (o) { var p = document.createElement('option'); p.value = o[0]; p.textContent = o[1]; campo.appendChild(p); });
+    campo.value = act;
+  }
+  setInterval(function () {
+    if (!(espera++ % 5)) llenar().catch(function () {});
+    revisarAcceso().catch(function () {});
     vaciar();
   }, 2000);
 })();
