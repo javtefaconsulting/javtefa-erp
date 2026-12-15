@@ -46,7 +46,7 @@
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function first(o, keys) { if (!o) return undefined; for (var i = 0; i < keys.length; i++) if (o[keys[i]] != null && o[keys[i]] !== '') return o[keys[i]]; return undefined; }
   function arr(v) { if (Array.isArray(v)) return v; if (v && typeof v === 'object') return Object.keys(v).map(function (k) { return v[k]; }); return []; }
-  function sum(list, f) { var s = 0; list.forEach(function (x) { s += typeof f === 'function' ? f(x) : x[f]; }); return r2(s); }
+  function sum(list, f) { var s = 0; list.forEach(function (x) { s += typeof f === 'function' ? f(x) : (f === undefined ? x : x[f]); }); return r2(s); }
   function pct(a, b) { return b ? (a / b * 100).toFixed(1) + '%' : '—'; }
   function iso() { return new Date().toISOString(); }
   function stable(o) {
