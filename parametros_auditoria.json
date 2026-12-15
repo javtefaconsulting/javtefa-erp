@@ -1,0 +1,93 @@
+{
+  "version": "1.0.0",
+  "normativa": "NIA 200-720 / LRTI / RLRTI / Resoluciones SRI vigentes 2026",
+  "ejercicio_referencia": 2026,
+  "materialidad": {
+    "nia": "NIA 320",
+    "porcentajes": { "ingresos": 0.01, "activos": 0.015, "utilidad": 0.05 },
+    "criterio_seleccion": "minimo_positivo",
+    "ejecucion": 0.75,
+    "trivialidad": 0.05,
+    "nota": "Materialidad de ejecucion = 75% de la materialidad global. Umbral de trivialidad = 5% de la materialidad global (NIA 450)."
+  },
+  "marcas": [
+    { "simbolo": "✓", "nombre": "Verificado", "descripcion": "Verificado sin excepciones contra documento fuente." },
+    { "simbolo": "Σ", "nombre": "Sumado", "descripcion": "Sumado o recalculado aritmeticamente sin diferencias." },
+    { "simbolo": "≠", "nombre": "Diferencia", "descripcion": "Diferencia detectada respecto a la fuente o al recalculo." },
+    { "simbolo": "¶", "nombre": "Cotejado con registros", "descripcion": "Cotejado con libro mayor / registros contables." },
+    { "simbolo": "◊", "nombre": "Evidencia externa", "descripcion": "Confirmado con evidencia externa (SRI, banco, tercero)." },
+    { "simbolo": "Ⓗ", "nombre": "Hallazgo", "descripcion": "Partida llevada a la cedula de hallazgos (NIA 265)." },
+    { "simbolo": "⚠", "nombre": "Riesgo / Excepcion", "descripcion": "Partida de riesgo o excepcion pendiente de resolver." }
+  ],
+  "cedulas": [
+    { "codigo": "A-1", "nombre": "Aceptacion y continuidad del cliente", "fase": "Planificacion", "nia": "NIA 210 / 220" },
+    { "codigo": "A-2", "nombre": "Entendimiento de la entidad y su entorno", "fase": "Planificacion", "nia": "NIA 315" },
+    { "codigo": "B-1", "nombre": "Materialidad y matriz de riesgos", "fase": "Planificacion", "nia": "NIA 320 / 315" },
+    { "codigo": "T-1", "nombre": "Ingresos, ventas e IVA ventas", "fase": "Ejecucion", "nia": "NIA 330 / 500" },
+    { "codigo": "T-2", "nombre": "Compras, gastos e IVA credito tributario", "fase": "Ejecucion", "nia": "NIA 330 / 500" },
+    { "codigo": "T-3", "nombre": "Retenciones en la fuente de Impuesto a la Renta", "fase": "Ejecucion", "nia": "NIA 330" },
+    { "codigo": "T-4", "nombre": "Retenciones de IVA", "fase": "Ejecucion", "nia": "NIA 330" },
+    { "codigo": "T-5", "nombre": "Conciliacion tributaria (contable vs fiscal)", "fase": "Ejecucion", "nia": "NIA 330" },
+    { "codigo": "T-6", "nombre": "Anexos y declaraciones (ATS, Formularios 103/104/101)", "fase": "Ejecucion", "nia": "NIA 500" },
+    { "codigo": "T-7", "nombre": "Facturacion electronica y comprobantes", "fase": "Ejecucion", "nia": "NIA 500" },
+    { "codigo": "C-1", "nombre": "Cumplimiento normativo Ecuador 2026", "fase": "Cumplimiento", "nia": "NIA 250" },
+    { "codigo": "D-1", "nombre": "Hallazgos, comunicacion y resumen de diferencias", "fase": "Conclusion", "nia": "NIA 265 / 450" }
+  ],
+  "checklists": {
+    "LRTI": {
+      "titulo": "Ley de Regimen Tributario Interno (LRTI)",
+      "cedula": "C-1",
+      "items": [
+        { "id": "LRTI-01", "texto": "Ingresos declarados concilian con ventas registradas y Formulario 104.", "criticidad": "alta", "auto": "R08" },
+        { "id": "LRTI-02", "texto": "Gastos deducibles respaldados con comprobantes validos a nombre del contribuyente.", "criticidad": "alta" },
+        { "id": "LRTI-03", "texto": "Conciliacion tributaria elaborada y consistente con Formulario 101/102.", "criticidad": "alta" },
+        { "id": "LRTI-04", "texto": "IVA credito tributario sustentado y con derecho a credito segun el tipo de ingreso.", "criticidad": "media" }
+      ]
+    },
+    "FACTURACION_ELECTRONICA": {
+      "titulo": "Facturacion Electronica",
+      "cedula": "T-7",
+      "items": [
+        { "id": "FE-01", "texto": "Comprobantes electronicos autorizados por el SRI (clave de acceso valida).", "criticidad": "alta" },
+        { "id": "FE-02", "texto": "Secuencia de comprobantes sin saltos ni duplicados.", "criticidad": "media", "auto": "R05" },
+        { "id": "FE-03", "texto": "Notas de credito/debito sustentadas y vinculadas al comprobante origen.", "criticidad": "media" },
+        { "id": "FE-04", "texto": "Respaldo de XML autorizados disponible para todo el periodo.", "criticidad": "alta" }
+      ]
+    },
+    "BANCARIZACION": {
+      "titulo": "Bancarizacion > USD 500",
+      "cedula": "T-2",
+      "items": [
+        { "id": "BAN-01", "texto": "Operaciones superiores a USD 500 pagadas mediante el sistema financiero.", "criticidad": "alta", "auto": "R03" },
+        { "id": "BAN-02", "texto": "Comprobantes de pago/transferencia archivados y cotejados con el comprobante de venta.", "criticidad": "media" }
+      ]
+    },
+    "RETENCIONES_2026": {
+      "titulo": "Retenciones 2026",
+      "cedula": "T-3",
+      "items": [
+        { "id": "RET-01", "texto": "Retenciones aplicadas segun porcentajes vigentes en 2026 (verificar resolucion SRI vigente).", "criticidad": "alta", "auto": "R02" },
+        { "id": "RET-02", "texto": "Comprobantes de retencion emitidos dentro del plazo legal.", "criticidad": "alta" },
+        { "id": "RET-03", "texto": "Valores retenidos declarados y pagados (Formulario 103/104) y conciliados con contabilidad.", "criticidad": "alta" },
+        { "id": "RET-04", "texto": "Retenciones recibidas de clientes sustentadas para credito tributario.", "criticidad": "media" }
+      ]
+    },
+    "CONSERVACION_7_ANIOS": {
+      "titulo": "Conservacion de documentos 7 anios",
+      "cedula": "C-1",
+      "items": [
+        { "id": "CON-01", "texto": "Documentos y registros contables/tributarios conservados al menos 7 anios.", "criticidad": "media" },
+        { "id": "CON-02", "texto": "Respaldos digitales verificables (integridad, legibilidad, acceso).", "criticidad": "media" }
+      ]
+    },
+    "LOPDP": {
+      "titulo": "Ley Organica de Proteccion de Datos Personales (LOPDP)",
+      "cedula": "C-1",
+      "items": [
+        { "id": "LOPDP-01", "texto": "Base legitimadora y consentimiento documentado para el tratamiento de datos personales.", "criticidad": "media" },
+        { "id": "LOPDP-02", "texto": "Medidas de seguridad y control de acceso a informacion de clientes/empleados.", "criticidad": "alta" },
+        { "id": "LOPDP-03", "texto": "Registro de incidentes y procedimiento de atencion de derechos de titulares.", "criticidad": "baja" }
+      ]
+    }
+  }
+}
