@@ -391,18 +391,23 @@ function getCli() {
   }
 
   /* ===================== NAVEGACION / DOM ===================== */
-  function getHost() {
-    var any = document.querySelector('[id^="sec-"]');
-    return any && any.parentNode ? any.parentNode : document.body;
+  function getHost(id) {
+  var isCli = String(id || '').indexOf('sec-c') === 0;
+  var ref = isCli ? (document.getElementById('sec-cResumen') || document.querySelector('[id^="sec-c"]'))
+                  : (document.getElementById('sec-dResumen') || document.querySelector('[id^="sec-d"]'));
+  return (ref && ref.parentNode) ? ref.parentNode : document.body;
+}
+function ensureSection(id) {
+  var el = document.getElementById(id);
+  var host = getHost(id);
+  if (!el) {
+    el = document.createElement('div');
+    el.id = id;
+    el.className = 'sec';
   }
-  function ensureSection(id) {
-    var el = document.getElementById(id);
-    if (!el) {
-      el = document.createElement('div'); el.id = id; el.className = 'sec'; el.style.display = 'none';
-      getHost().appendChild(el);
-    }
-    return el;
-  }
+  if (el.parentNode !== host) host.appendChild(el);
+  return el;
+}
   function showSec(id) {
     document.querySelectorAll('[id^="sec-"]').forEach(function (s) {
       var on = s.id === id;
