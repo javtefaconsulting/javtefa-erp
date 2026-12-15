@@ -56,11 +56,38 @@
     if (v && typeof v === 'object') return Object.keys(v).map(function (k) { return v[k]; });
     return [];
   }
-  function getCli() {
-    try { if (typeof activeCli !== 'undefined' && activeCli) return activeCli; } catch (e) {}
-    return window.activeCli || null;
+function getCli() {
+  try { if (typeof activeCli !== 'undefined' && activeCli && activeCli.ruc) return activeCli; } catch (e) {}
+  if (window.activeCli && window.activeCli.ruc) return window.activeCli;
+  try {
+    var raw = localStorage.getItem('javtefa_erp_v1') || localStorage.getItem('jv_data') || localStorage.getItem('erpData');
+    if (raw) {
+      var d = JSON.parse(raw);
+      var list = d.clientes || d.clients || [];
+      var cid = d.activeCliId || d.clienteActivo || localStorage.getItem('activeCliId');
+      if (cid) {
+        var f = list.find(function (c) { return String(c.id) === String(cid) || String(c.ruc) === String(cid); });
+        if (f) return f;
+      }
+      var txtHdr = document.body ? document.body.innerText : '';
+      var m = txtHdr.match(/\b(\d{13})\b/);
+      if (m && list.length) {
+        var f2 = list.find(function (c) { return String(c.ruc) === m[1]; });
+        if (f2) return f2;
+      }
+    }
+  } catch (e) {}
+  var bodyTxt = document.body ? document.body.innerText : '';
+  var mRuc = bodyTxt.match(/\b(\d{13})\b/);
+  if (mRuc) {
+    var pill = document.querySelector('header .bg-amber-500, header .bg-yellow-500, [class*="cliente"]');
+    var nom = (pill && pill.textContent.trim()) || 'Cliente ' + mRuc[1];
+    return { id: mRuc[1], ruc: mRuc[1], nombre: nom, razonSocial: nom, contData: {} };
   }
-  function getRol() {
+  return null;
+}
+
+    function getRol() {
     var c = [window.currentUser, window.usuario, window.USER, window.sessionUser, window.activeUser];
     for (var i = 0; i < c.length; i++) if (c[i] && (c[i].rol || c[i].role)) return c[i].rol || c[i].role;
     return window.rolActual || window.currentRole || window.ROL_ACTUAL || null;
