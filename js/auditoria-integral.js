@@ -65,12 +65,14 @@
     for (var i = 0; i < c.length; i++) if (c[i] && (c[i].rol || c[i].role)) return c[i].rol || c[i].role;
     return window.rolActual || window.currentRole || window.ROL_ACTUAL || null;
   }
-  function canAudit() {
-    var rol = getRol();
-    if (!rol) return false;
-    try { if (typeof ROL_MATRIZ !== 'undefined' && rol === ROL_MATRIZ) return true; } catch (e) {}
-    return /audit/i.test(String(rol));
-  }
+ function canAudit() {
+  var rol = getRol();
+  var badge = document.querySelector('.badge-admin, [class*="rol"], header');
+  var txt = String(rol || '') + ' ' + (badge ? badge.textContent : '');
+  try { if (typeof ROL_MATRIZ !== 'undefined' && (rol === ROL_MATRIZ || (Array.isArray(ROL_MATRIZ) && ROL_MATRIZ.indexOf(rol) >= 0))) return true; } catch (e) {}
+  return /admin|audit|accountant|matriz/i.test(txt);
+}
+
   function hashObj(o) {
     var s = JSON.stringify(o), h = 0;
     for (var i = 0; i < s.length; i++) { h = ((h << 5) - h + s.charCodeAt(i)) | 0; }
