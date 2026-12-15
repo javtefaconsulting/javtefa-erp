@@ -57,6 +57,8 @@
     return [];
   }
 function getCli() {
+  var _ws = document.getElementById('workspace');
+  if (_ws && _ws.offsetParent === null) return null; // sin cliente abierto
   try { if (typeof activeCli !== 'undefined' && activeCli && activeCli.ruc) return activeCli; } catch (e) {}
   if (window.activeCli && window.activeCli.ruc) return window.activeCli;
   try {
@@ -391,58 +393,69 @@ function getCli() {
   }
 
   /* ===================== NAVEGACION / DOM ===================== */
+  function isCliSec(id) { return String(id || '').indexOf('sec-c') === 0; }
   function getHost(id) {
-  var isCli = String(id || '').indexOf('sec-c') === 0;
-  var ref = isCli ? (document.getElementById('sec-cResumen') || document.querySelector('[id^="sec-c"]'))
-                  : (document.getElementById('sec-dResumen') || document.querySelector('[id^="sec-d"]'));
-  return (ref && ref.parentNode) ? ref.parentNode : document.body;
-}
-function ensureSection(id) {
-  var el = document.getElementById(id);
-  var host = getHost(id);
-  if (!el) {
-    el = document.createElement('div');
-    el.id = id;
-    el.className = 'sec';
+    // Clientes: <div id="workspace"> (hermanas sec-cDash, sec-cFact...). Despacho: <main> (hermanas sec-dash, sec-clientes...).
+    var ref = document.getElementById(isCliSec(id) ? 'sec-cDash' : 'sec-dash');
+    if (ref && ref.parentNode) return ref.parentNode;
+    return (isCliSec(id) ? document.getElementById('workspace') : document.querySelector('main')) || document.body;
   }
-  if (el.parentNode !== host) host.appendChild(el);
-  return el;
-}
+  function ensureSection(id) {
+    var el = document.getElementById(id), host = getHost(id);
+    if (!el) { el = document.createElement('section'); el.id = id; }
+    el.classList.add('sec');                 // misma clase que las demás vistas
+    el.classList.remove('active', 'hidden'); // el ERP usa "on", no "active"
+    if (el.parentNode !== host) host.appendChild(el);
+    return el;
+  }
   function showSec(id) {
-    document.querySelectorAll('[id^="sec-"]').forEach(function (s) {
+    var cli = isCliSec(id);
+    var ws = document.getElementById('workspace');
+    var main = document.querySelector('main');
+    if (cli && ws) ws.classList.remove('hidden');
+    if (!cli && ws) ws.classList.add('hidden');
+    (main || document).querySelectorAll('.sec').forEach(function (s) {
       var on = s.id === id;
-      s.style.display = on ? '' : 'none';
-      s.classList.toggle('active', on);
-      if (on) s.classList.remove('hidden'); else if (s.classList.contains('active') === false) { /* noop */ }
+      s.classList.toggle('on', on);
+      s.style.display = '';                  // la visibilidad la manda solo la clase .sec.on
     });
-    var nav = document.getElementById(CFG.navCliente) || document.getElementById(CFG.navDespacho);
-    if (nav) nav.querySelectorAll('.active').forEach(function (b) { if (!b.hasAttribute('data-jaud')) b.classList.remove('active'); });
+    var nav = document.getElementById(cli ? CFG.navCliente : CFG.navDespacho);
+    if (nav) nav.querySelectorAll('.nav-a.on').forEach(function (b) { b.classList.remove('on'); });
+    var mine = nav && nav.querySelector('[data-jaud="' + (cli ? 'cliente' : 'despacho') + '"]');
+    if (mine) mine.classList.add('on');
   }
   function injectBtn(navId, dataKey, label, handler) {
-    var nav = document.getElementById(navId);
-    if (!nav) return;
-    var ex = nav.querySelector('[data-jaud="' + dataKey + '"]');
-    if (ex) return;
-    var sib = nav.querySelector('button,a,li');
-    var b = document.createElement(sib && sib.tagName === 'LI' ? 'li' : (sib ? sib.tagName.toLowerCase() : 'button'));
-    if (sib) b.className = sib.className.replace(/\bactive\b/g, '').trim();
-    b.classList.add('jaud-nav');
+    var aside = document.getElementById(navId);
+    if (!aside) return;
+    var ex = aside.querySelector('[data-jaud="' + dataKey + '"]');
+    if (ex && ex.classList.contains('nav-a')) return;
+    if (ex) ex.remove();
+    var cont = aside.querySelector('nav') || aside;
+    var segs = cont.querySelectorAll('.seg-c');
+    var parent = segs.length ? segs[segs.length - 1] : cont;
+    var b = document.createElement('a');
+    b.className = 'nav-a jaud-nav';
     b.setAttribute('data-jaud', dataKey);
-    b.textContent = label;
-    b.addEventListener('click', function (e) { e.preventDefault(); handler(); });
-    nav.appendChild(b);
+    b.setAttribute('data-s', dataKey === 'cliente' ? 'cAuditoria' : 'dAuditoria');
+    b.innerHTML = '<i class="fas fa-magnifying-glass-chart"></i> Auditoría Integral';
+    b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); handler(); });
+    parent.appendChild(b);
   }
   function syncNav() {
     var navC = document.getElementById(CFG.navCliente);
     if (navC) {
       var ex = navC.querySelector('[data-jaud="cliente"]');
-      if (canAudit() && getCli()) injectBtn(CFG.navCliente, 'cliente', '🔍 Auditoría Integral', abrirCliente);
+      if (canAudit() && getCli()) injectBtn(CFG.navCliente, 'cliente', 'Auditoría Integral', abrirCliente);
       else if (ex) ex.remove();
     }
     if (document.getElementById(CFG.navDespacho)) {
-      if (canAudit()) injectBtn(CFG.navDespacho, 'despacho', '🔍 Auditoría Integral', abrirDespacho);
-      else { var e2 = document.querySelector('#' + CFG.navDespacho + ' [data-jaud="despacho"]'); if (e2) e2.remove(); }
+      if (canAudit()) injectBtn(CFG.navDespacho, 'despacho', 'Auditoría Integral', abrirDespacho);
     }
+  }
+  function whenIdle(cb, n) {
+    n = n || 0;
+    if (!running || n > 60) return cb();
+    setTimeout(function () { whenIdle(cb, n + 1); }, 100);
   }
 
   /* ===================== RENDER CLIENTE ===================== */
@@ -452,7 +465,7 @@ function ensureSection(id) {
     var sec = ensureSection(CFG.secCliente);
     showSec(CFG.secCliente);
     sec.innerHTML = '<div class="jaud"><div class="sub">Analizando información del cliente…</div></div>';
-    ejecutar().then(function () { renderCliente(); });
+    ejecutar().then(function () { whenIdle(renderCliente); });
   }
   function renderCliente() {
     var sec = document.getElementById(CFG.secCliente);
@@ -585,8 +598,8 @@ function ensureSection(id) {
     if (ruc !== lastRuc) {
       lastRuc = ruc; S = null; tabActual = 0;
       var sec = document.getElementById(CFG.secCliente);
-      if (ruc && sec && sec.style.display !== 'none') abrirCliente();
-      else if (!ruc && sec) sec.innerHTML = '';
+      if (ruc) { if (sec && sec.classList.contains('on')) abrirCliente(); else ejecutar(); }
+      else if (sec) sec.innerHTML = '';
     }
   }
 
