@@ -200,7 +200,8 @@
   function cliActivo() { var c = null; try { if (typeof activeCli !== 'undefined' && activeCli) c = activeCli; } catch (e) {} return c || window.activeCli || null; }
   function clienteInfo() {
     var S0 = null; try { S0 = window.JAVTEFA_AUDITORIA && window.JAVTEFA_AUDITORIA.estado(); } catch (e) {}
-    var c = cliActivo(), d = dig((S0 && S0.ruc) || (c && (c.ruc || c.ident || c.identificacion)) || '');
+    var c = cliActivo(), d = dig((c && (c.ruc || c.ident || c.identificacion)) || '');
+    if (S0 && ruc13(S0.ruc) !== ruc13(d)) S0 = null;
     if (d.length === 10) d += '001';
     if (d.length !== 13) return null;
     var ws = document.getElementById('workspace'); if (ws && ws.offsetParent === null) return null;
@@ -217,7 +218,7 @@
       for (var i = 0; i < keys.length; i++) {
         var raw = localStorage.getItem(keys[i]); if (!raw) continue;
         var d = JSON.parse(raw), list = arr(d.clientes || d.clients);
-        var f = list.filter(function (x) { var r = dig(x.ruc || x.ident || x.identificacion); return r === ci.ruc || r.slice(0, 10) === ci.ruc.slice(0, 10); })[0];
+        var f = list.filter(function (x) { var r = dig(x.ruc || x.ident || x.identificacion); return ruc13(r) === ci.ruc; })[0];
         if (f && f.contData) return { cd: f.contData, fuente: 'ERP (localStorage)' };
       }
     } catch (e) {}
@@ -334,7 +335,7 @@
   }
 
   /* ===================== DATASET / CÁLCULOS ===================== */
-  function erpSig(ci, anio) { var e = erpDatos(ci, anio); return [e.ventas.length, sum(e.ventas, 'total'), e.compras.length, sum(e.compras, 'total'), e.ret.length, sum(e.ret, 'valor'), e.asientos.length].join('|'); }
+  function erpSig(ci, anio) { var e = erpDatos(ci, anio); return [e.ventas.length, sum(e.ventas, 'total'), e.compras.length, sum(e.compras, 'total'), e.ret.length, sum(e.ret, 'valor'), e.asientos.length, djb(stable(contabilidad(ci, anio).cuentas.map(function (c) { return [c.nom, c.t, c.ini, c.d, c.h]; })) + stable((ci.cli && ci.cli.contData && ci.cli.contData.asientos) || []))].join('|'); }
   function getDS(anio) {
     var ci = clienteInfo(); if (!ci) return null;
     var key = (SRI ? SRI.t : 0) + '|' + anio + '|' + ci.ruc + '|' + (ci.S ? 1 : 0) + '|' + erpSig(ci, anio);
@@ -362,7 +363,7 @@
     t.comprasNetas = r2(t.comprasBrutas + t.ndCompras - t.ncCompras);
     t.ivaCompras = r2(sum(ds.compras, 'iva') + sum(ds.ndC, 'iva') - sum(ds.ncC, 'iva'));
     t.retRec = sum(ds.retRec, 'total'); t.retEmi = sum(ds.retEmi, 'total');
-    ds.tot = t; ds.mat = calcMat(ds, ci.S);
+    ds.tot = t; ds.cont = contabilidad(ci, anio); ds.mat = calcMat(ds, ci.S);
     return ds;
   }
   function loadParams() {
@@ -376,9 +377,15 @@
       { clave: 'ingresos', nombre: 'Ingresos', base: ing, pct: p.ingresos, fuente: 'SRI · facturas emitidas netas de NC' },
       { clave: 'activos', nombre: 'Activos totales', base: act, pct: p.activos, fuente: 'ERP · asientos' },
       { clave: 'utilidad', nombre: 'Utilidad antes de impuestos', base: ut, pct: p.utilidad, fuente: conAsientos ? 'ERP · asientos' : 'Estimada: ingresos SRI − compras SRI' }
-    ].map(function (b) { b.valor = b.base > 0 ? b.base * b.pct : 0; return b; });
+    ];
+    var K = ds.cont;
+    if (K && K.n) bench.forEach(function (b) {
+      var v = K.tot[b.clave === 'utilidad' ? 'uai' : b.clave], estimada = b.clave === 'utilidad' && !conAsientos && (K.tot.ingresos || K.tot.gastos);
+      if (estimada || (!(b.base > 0) && v > 0)) { b.base = v; b.fuente = 'ERP · contabilidad (asientos y saldos iniciales)'; }
+    });
+    bench.forEach(function (b) { b.valor = b.base > 0 ? r2(b.base * b.pct) : 0; });
     var val = bench.filter(function (b) { return b.valor > 0; }), sel = val.length ? val.reduce(function (a, b) { return b.valor < a.valor ? b : a; }) : null, g = sel ? sel.valor : 0;
-    return { benchmarks: bench, seleccionado: sel ? sel.clave : null, global: g, ejecucion: g * ej, trivialidad: g * tr, pctEjecucion: ej, pctTrivialidad: tr, sinDatos: !sel, origen: 'SRI+ERP' };
+    return { benchmarks: bench, seleccionado: sel ? sel.clave : null, global: g, ejecucion: r2(g * ej), trivialidad: r2(g * tr), pctEjecucion: ej, pctTrivialidad: tr, sinDatos: !sel, origen: 'SRI+ERP' };
   }
   function totalesPublicos(anio) {
     var ci = clienteInfo(); if (!ci) return null; anio = anio || ci.anio;
@@ -654,11 +661,181 @@
       case 'T-2': r = cedVentasCompras(ds, false); break;
       case 'T-3': r = cedT3(ds); break; case 'T-4': r = cedT4(ds); break; case 'T-5': r = cedT5(ds, rec); break;
       case 'T-6': r = cedT6(ds); break; case 'T-7': r = cedT7(ds); break; case 'C-1': r = cedC1(ds); break;
-      default: r = cedD1(ds, rec, recs || RECS);
+      case 'D-1': r = cedD1(ds, rec, recs || RECS); break;
+      case 'M-1': r = cedM1(ds); break; case 'PS-1': r = cedPS1(ds); break;
+      default: r = cedSumaria(ds, rec, code);
     }
     r.def = def; ds.ced[ck] = r; return r;
   }
   function hashCedula(c) { return sha256(stable({ k: c.kpis, t: c.tablas })); }
+
+  /* ===================== CONTABILIDAD REAL DEL ERP (solo lectura, aislada por RUC) ===================== */
+  var RUBROS = { 'S-1': 'Efectivo y equivalentes', 'S-2': 'Cuentas por cobrar', 'S-3': 'Inventarios', 'S-4': 'Propiedad, planta y equipo', 'S-5': 'Pasivos corrientes', 'S-6': 'Patrimonio', 'S-7': 'Ingresos operacionales', 'S-8': 'Costo de ventas', 'S-9': 'Gastos administrativos y de ventas', 'S-10': 'Otras cuentas (fuera de los rubros anteriores)' };
+  Object.keys(RUBROS).forEach(function (k) { CATALOGO.push({ codigo: k, nombre: 'Sumaria · ' + RUBROS[k], nia: 'NIIF / NIA 500', objetivo: 'Saldos del rubro importados desde la contabilidad del ERP.' }); });
+  CATALOGO.push({ codigo: 'M-1', nombre: 'Cédula de Materialidad', nia: 'NIA 320', objetivo: 'Materialidad global, de ejecución y umbral de trivialidad.' });
+  CATALOGO.push({ codigo: 'PS-1', nombre: 'Pruebas Sustantivas Contables Automáticas', nia: 'NIA 330 / 265 / 450', objetivo: 'Partida doble, asientos manuales sin soporte y saldos contrarios a su naturaleza.' });
+
+  function ruc13(v) { var d = dig(v); return d.length === 10 ? d + '001' : d; }
+  function rucActivo() { var c = cliActivo(); return c ? ruc13(c.ruc) : ''; }
+  function cts(v) { return Math.round(num(v) * 100); }
+  function usd(c) { return money(c / 100); }
+  function clasificar(nom, cta) {
+    var n = String(nom || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), cod = String((cta && cta.cod) || ''), tc = String((cta && cta.tipo) || '').toLowerCase();
+    var t = /^activo/.test(tc) ? 'A' : /^pasivo/.test(tc) ? 'P' : /^patrimonio/.test(tc) ? 'K' : /^ingreso/.test(tc) ? 'I' : /^(costo|gasto|egreso)/.test(tc) ? 'G' : ({ '1': 'A', '2': 'P', '3': 'K', '4': 'I', '5': 'G', '6': 'G' })[cod.charAt(0)];
+    if (!t) t = /iva compras|credito tributario|a favor|anticipo a |depreciacion acumulada/.test(n) ? 'A' : /por pagar|prestamo|obligacion|provision|anticipo de cliente/.test(n) ? 'P' : /capital|reserva|resultados? acumulad|utilidad|perdida acumulad|patrimonio/.test(n) ? 'K'
+      : /costo|gasto|sueldo|depreciacion|arriendo|honorario/.test(n) ? 'G' : /^ventas|ingreso|en ventas|sobre ventas/.test(n) ? 'I' : /caja|banco|efectivo|cobrar|inventario|mercader|propiedad|equipo|vehiculo|mueble|terreno|edificio|maquinaria/.test(n) ? 'A' : 'X';
+    var contra = (t === 'A' && /depreciacion acumulada|deterioro|incobrable/.test(n)) || (t === 'I' && /devolucion|descuento/.test(n)) || (t === 'K' && /perdida/.test(n));
+    var r = 'S-10';
+    if (t === 'A' && !/iva|retencion|tributario|anticipo/.test(n)) r = /depreciacion|propiedad|planta|equipo|mueble|vehiculo|maquinaria|terreno|edificio|activo fijo/.test(n) ? 'S-4' : /cobrar|clientes|incobrable/.test(n) ? 'S-2' : /inventario|mercader/.test(n) ? 'S-3' : /\bcaja\b|banco|efectivo|equivalente/.test(n) ? 'S-1' : 'S-10';
+    else if (t === 'P') r = (/^2\.2/.test(cod) || /largo plazo|no corriente|jubilacion|desahucio/.test(n)) ? 'S-10' : 'S-5';
+    else if (t === 'K') r = 'S-6';
+    else if (t === 'I') r = /otros ingresos|no operaci|financier/.test(n) ? 'S-10' : 'S-7';
+    else if (t === 'G') r = /costo de (venta|produccion)|^costo/.test(n) ? 'S-8' : /financier|impuesto a la renta|participacion/.test(n) ? 'S-10' : 'S-9';
+    return { t: t, rubro: r, nat: (t === 'P' || t === 'K' || t === 'I' ? -1 : 1) * (contra ? -1 : 1), pres: (t === 'P' || t === 'K' || t === 'I') ? -1 : 1 };
+  }
+  function esApertura(a) { return /^apertura/i.test(a.ref || '') || /asiento de apertura/i.test(a.glosa || ''); }
+  function esReversa(a) { return !!(a.anulado || a.reversa || a.reversaDe || a.anulaA) || /revers|contra-?asiento|anulaci/i.test((a.glosa || '') + ' ' + (a.ref || '')); }
+  function contabilidad(ci, anio) {
+    var cli = ci.cli, ok = cli && ruc13(cli.ruc) === ci.ruc, cd = (ok && cli.contData) || {};
+    var porNom = {}, porCod = {}; arr(cd.catalogo || cd.planCuentas || cd.plan).forEach(function (c) { var x = { cod: c.cod || c.codigo || '', nom: c.nom || c.nombre || '', tipo: c.tipo || '' }; if (x.nom) porNom[x.nom.trim().toLowerCase()] = x; if (x.cod) porCod[x.cod] = x; });
+    var todos = arr(cd.asientos).map(function (a) { return { a: a, anio: pf(a.fecha).a || anio }; }).filter(function (x) { return x.anio <= anio; });
+    var si = cd.situacionInicial || {}, siAnio = parseInt(si.ejercicio, 10) || 0;
+    var base = 0; todos.forEach(function (x) { if (esApertura(x.a) && !esReversa(x.a) && x.anio > base) base = x.anio; });
+    var usaSI = siAnio === anio && base !== anio && Object.keys(si.saldos || {}).length > 0; if (usaSI) base = anio;
+    var C_ = {};
+    function cuenta(ref) {
+      var k = String(ref || '(sin cuenta)').trim(), x = porNom[k.toLowerCase()] || porCod[k] || { cod: /^\d/.test(k) ? k : '', nom: k, tipo: '' };
+      return C_[x.nom] || (C_[x.nom] = Object.assign({ nom: x.nom, cod: x.cod, ini: 0, d: 0, h: 0, movs: [] }, clasificar(x.nom, x)));
+    }
+    if (usaSI) Object.keys(si.saldos).forEach(function (k) { var c = cuenta(k), v = cts(si.saldos[k]); if (v) c.ini += c.pres * v; });
+    var lista = [];
+    todos.forEach(function (x) {
+      if (x.anio < base) return;
+      var a = x.a, ap = esApertura(a), cierre = /^cierre/i.test(a.ref || '') || /asiento de cierre/i.test(a.glosa || ''), td = 0, th = 0, ls = [];
+      arr(a.detalle || a.movimientos || a.lineas || a.items).forEach(function (l) {
+        var c = cuenta(l.cuenta || l.codigo), d = cts(first(l, ['debe', 'debito'])), h = cts(first(l, ['haber', 'credito'])), resultado = c.t === 'I' || c.t === 'G';
+        td += d; th += h; ls.push({ c: c, d: d, h: h });
+        if (resultado && cierre) return;
+        if (resultado && x.anio < anio) { c.prev = (c.prev || 0) + d - h; return; }
+        if (ap || x.anio < anio) c.ini += d - h; else { c.d += d; c.h += h; c.movs.push({ f: String(a.fecha || ''), v: d - h }); }
+      });
+      if (x.anio === anio) lista.push({ a: a, d: td, h: th, ls: ls, ap: ap });
+    });
+    var cuentas = Object.keys(C_).map(function (k) { var c = C_[k]; c.fin = c.ini + c.d - c.h; return c; });
+    var T = { A: 0, P: 0, K: 0, I: 0, G: 0, X: 0 }, imp = 0, prev = 0;
+    cuentas.forEach(function (c) { T[c.t] += c.fin * c.pres; prev += c.prev || 0; if (c.t === 'G' && /impuesto a la renta/i.test(c.nom)) imp += c.fin; });
+    var res = T.I - T.G;
+    return { cuentas: cuentas, asientos: lista, n: lista.length + (usaSI ? 1 : 0), usaSI: usaSI,
+      tot: { activos: T.A / 100, pasivos: T.P / 100, patrimonio: T.K / 100, ingresos: T.I / 100, gastos: T.G / 100, uai: (res + imp) / 100, resultado: res / 100, ecuacion: (T.A - T.P - T.K - res + prev) / 100 } };
+  }
+
+  /* ===================== SUMARIAS · MATERIALIDAD · PRUEBAS ===================== */
+  function filasRubro(ct, code) {
+    return ct.cuentas.filter(function (c) { return c.rubro === code && (c.ini || c.d || c.h); }).sort(function (a, b) { return (a.cod || a.nom).localeCompare(b.cod || b.nom); })
+      .map(function (c) { return { cod: c.cod, nom: c.nom, ini: c.ini * c.pres, d: c.d, h: c.h, fin: c.fin * c.pres }; });
+  }
+  function cedSumaria(ds, rec, code) {
+    var imp = rec && rec.imp && rec.imp.ruc === ds.ci.ruc ? rec.imp : null, L = imp ? imp.filas : [], al = [];
+    var t = function (k) { return L.reduce(function (s, x) { return s + x[k]; }, 0); };
+    if (!imp) al.push(alerta('info', 'Pulse «Importar saldos desde Contabilidad ERP» para llenar esta sumaria.'));
+    else if (stable(filasRubro(ds.cont, code)) !== stable(L)) al.push(alerta('medio', 'La contabilidad cambió desde la importación del ' + new Date(imp.fecha).toLocaleString('es-EC') + '. Reimporte (solo actualiza cédulas en estado Pendiente).'));
+    if (imp && Math.abs(ds.cont.tot.ecuacion) > 0.009) al.push(alerta('alto', 'La ecuación contable no cuadra por ' + money(ds.cont.tot.ecuacion) + ': revise PS-1 y la situación inicial.'));
+    return { kpis: [kv('Cuentas', L.length), kv('Saldo inicial', usd(t('ini'))), kv('Saldo final', usd(t('fin'))), kv('Variación', usd(t('fin') - t('ini')))],
+      tablas: [{ id: 'sum', titulo: RUBROS[code], cols: [C('Código'), C('Cuenta'), C('Saldo inicial', 1), C('Debe', 1), C('Haber', 1), C('Saldo final', 1), C('Variación', 1)],
+        rows: L.map(function (x) { return { k: 'c' + x.nom, f: x.fin < 0 && !/depreciaci|deterioro|incobrab|devoluc|descuento|p[eé]rdida/i.test(x.nom) ? 'warn' : '', c: [x.cod || '—', x.nom, usd(x.ini), usd(x.d), usd(x.h), usd(x.fin), usd(x.fin - x.ini)] }; }),
+        tot: ['', 'TOTAL', usd(t('ini')), usd(t('d')), usd(t('h')), usd(t('fin')), usd(t('fin') - t('ini'))] }],
+      alertas: al, cifra: imp ? 'Saldo ' + usd(t('fin')) : 'Sin importar', dif: null };
+  }
+  function cedM1(ds) {
+    var m = ds.mat, v = function (x) { return m.sinDatos ? 'Sin datos' : money(x); };
+    return { kpis: [kv('Materialidad global', v(m.global)), kv('Materialidad de ejecución', v(m.ejecucion)), kv('Umbral de trivialidad', v(m.trivialidad))],
+      tablas: [{ id: 'mat', titulo: 'Referencias NIA 320 (criterio conservador: la menor cifra positiva)', cols: [C('Referencia'), C('Base', 1), C('%', 1), C('Materialidad', 1), C('Fuente'), C('Selección')],
+        rows: m.benchmarks.map(function (b) { return { k: b.clave, c: [b.nombre, money(b.base), (b.pct * 100).toFixed(1) + '%', money(b.valor), b.fuente, b.clave === m.seleccionado ? '✓ Seleccionada' : ''] }; }) }],
+      alertas: m.sinDatos ? [alerta('medio', 'No existen ingresos, activos ni utilidad positivos en la contabilidad ni en el SRI.')] : [], cifra: m.sinDatos ? 'Sin datos' : 'Mat. ' + money(m.global), dif: null };
+  }
+  function djb(s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); }
+  function pruebas(ds) {
+    var ct = ds.cont, a1 = [], a2 = [], a3 = [], enc = ds.ci.ruc + '_' + ds.anio;
+    function H(tipo, clave, nia, titulo, detalle, importe, extra) {
+      var g = ds.mat.sinDatos ? 'medio' : Math.abs(importe) / 100 > ds.mat.ejecucion ? 'alto' : Math.abs(importe) / 100 > ds.mat.trivialidad ? 'medio' : 'bajo';
+      return Object.assign({ id: enc + '_H_' + tipo + '_' + djb(clave + '|' + importe), ruc: ds.ci.ruc, encId: enc, anio: ds.anio, origen: 'verificador-contable', tipo: tipo, nia: nia, titulo: titulo, detalle: detalle, importe: importe / 100, severidad: g, estado: 'abierto' }, extra);
+    }
+    ct.asientos.forEach(function (x, i) {
+      var a = x.a, id = String(a.id || a.ref || 'n' + i), ref = a.glosa || a.ref || '—';
+      if (x.d !== x.h) a1.push({ h: H('descuadre', id, 'NIA 450', 'Asiento descuadrado', (a.fecha || '') + ' · ' + ref + ' · Debe ' + usd(x.d) + ' / Haber ' + usd(x.h), x.d - x.h, { asientoId: id }), c: [a.fecha || '—', ref, usd(x.d), usd(x.h), usd(x.d - x.h)] });
+      var ctl = x.ls.filter(function (l) { return l.c.rubro === 'S-1' || l.c.rubro === 'S-3'; });
+      var soporte = a.doc || a.documento || a.soporte || a.comprobante || a.numDoc || /\d{3}-\d{3}-\d{4,9}|\d{49}/.test(a.glosa || '') || (a.ref && !/^man(ual)?\b/i.test(a.ref));
+      if (ctl.length && !soporte && !x.ap && !esReversa(a)) {
+        var m = ctl.reduce(function (s, l) { return s + Math.max(l.d, l.h); }, 0), nom = ctl.map(function (l) { return l.c.nom; }).join(', ');
+        a2.push({ h: H('manual_sin_soporte', id, 'NIA 265', 'Asiento manual en cuenta de control sin soporte', (a.fecha || '') + ' · ' + ref + ' · ' + nom, m, { asientoId: id }), c: [a.fecha || '—', ref, nom, usd(m)] });
+      }
+    });
+    ct.cuentas.forEach(function (c) {
+      if (c.t === 'X') return;
+      var mal = c.fin * c.nat < 0 ? c.fin : 0, cuando = 'Saldo final';
+      if (!mal && c.rubro === 'S-1') {
+        var s = c.ini, dia = {}; c.movs.forEach(function (m) { dia[m.f] = (dia[m.f] || 0) + m.v; });
+        var orden = function (f) { return f.replace(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/, function (_, d, m, y) { return y + '-' + pad2(+m) + '-' + pad2(+d); }); };
+        Object.keys(dia).sort(function (a, b) { return orden(a) < orden(b) ? -1 : 1; }).forEach(function (f) { s += dia[f]; if (s < mal) { mal = s; cuando = 'Sobregiro al ' + f; } });
+      }
+      if (mal) a3.push({ h: H('saldo_contrario', c.nom, 'NIA 450', 'Saldo contrario a su naturaleza: ' + c.nom, cuando + ': ' + usd(Math.abs(mal)) + (c.nat > 0 ? ' acreedor' : ' deudor'), mal, { cuenta: c.nom }), c: [c.nom, c.nat > 0 ? 'Deudora' : 'Acreedora', cuando, usd(mal * c.nat)] });
+    });
+    return [a1, a2, a3];
+  }
+  function cedPS1(ds) {
+    var p = pruebas(ds), al = [];
+    if (!ds.cont.n) al.push(alerta('medio', 'El ERP no tiene asientos del ejercicio para este RUC.'));
+    if (p[0].length) al.push(alerta('alto', p[0].length + ' asiento(s) descuadrado(s).'));
+    if (p[1].length) al.push(alerta('medio', p[1].length + ' asiento(s) manual(es) en Caja/Bancos/Inventarios sin documento soporte.'));
+    if (p[2].length) al.push(alerta('alto', p[2].length + ' cuenta(s) con saldo contrario a su naturaleza.'));
+    var T = function (id, titulo, cols, l) { return { id: id, titulo: titulo, hz: 1, cols: cols, rows: l.map(function (x) { return { k: x.h.id, h: x.h, f: x.h.severidad === 'alto' ? 'bad' : 'warn', c: x.c }; }) }; };
+    return { kpis: [kv('Asientos analizados', ds.cont.asientos.length), kv('Descuadrados', p[0].length), kv('Manuales sin soporte', p[1].length), kv('Saldos contrarios', p[2].length)],
+      tablas: [T('des', 'a) Asientos descuadrados', [C('Fecha'), C('Glosa / ref.'), C('Debe', 1), C('Haber', 1), C('Diferencia', 1)], p[0]),
+        T('man', 'b) Asientos manuales sin soporte en cuentas de control', [C('Fecha'), C('Glosa / ref.'), C('Cuentas'), C('Importe', 1)], p[1]),
+        T('con', 'c) Saldos contrarios a la naturaleza', [C('Cuenta'), C('Naturaleza'), C('Momento'), C('Saldo según naturaleza', 1)], p[2])],
+      alertas: al, cifra: (p[0].length + p[1].length + p[2].length) + ' hallazgo(s)', dif: null };
+  }
+
+  /* ===================== IMPORTACIÓN Y HALLAZGOS ===================== */
+  async function importarSaldos() {
+    var ci = clienteInfo(); if (!ci || rucActivo() !== ci.ruc) return say('El RUC del cliente activo no coincide con el encargo.', true);
+    var anio = anioSel || ci.anio; await asegurarCedulas(); DSC = null;
+    var ds = getDS(anio); if (!ds.cont.n) return say('No hay asientos ni saldos iniciales para el ejercicio ' + anio + '.', true);
+    var lote = [], omit = 0, fecha = iso();
+    Object.keys(RUBROS).forEach(function (k) {
+      var r = RECS[k]; if (!r || r.ruc !== ci.ruc) return;
+      if (r.estado !== 'pendiente') { omit++; return; }
+      r.imp = { ruc: ci.ruc, fecha: fecha, filas: filasRubro(ds.cont, k) }; r.actualizado = fecha; hist(r, 'Saldos importados desde Contabilidad ERP', r.imp.filas.length + ' cuentas'); lote.push(r);
+    });
+    if (rucActivo() !== ci.ruc) return say('Cambió el cliente activo: importación cancelada.', true);
+    if (lote.length) await dbPutMany('cedulas', lote);
+    DSC = null; await asegurarCedulas(); pintar(); bitac('Auditoría · Saldos importados', ci.ruc + ' · ' + anio);
+    say(lote.length + ' sumarias actualizadas' + (omit ? ' · ' + omit + ' revisadas/aprobadas sin tocar' : '') + '.');
+  }
+  var ENVIADOS = {};
+  function listaHz() { if (!window.JAVTEFA_HALLAZGOS) window.JAVTEFA_HALLAZGOS = []; return window.JAVTEFA_HALLAZGOS; }
+  function enviado(id) { var L = listaHz(); return !!ENVIADOS[id] || (Array.isArray(L) && L.some(function (x) { return x.id === id; })); }
+  async function enviarHallazgo(h) {
+    if (h.ruc !== rucActivo()) throw new Error('El hallazgo pertenece a otro RUC.');
+    if (enviado(h.id)) return;
+    var o = Object.assign({ fecha: iso(), auditor: usuario() }, h);
+    try { await dbAdd('hallazgos', o); } catch (e) { if (!e || e.name !== 'ConstraintError') throw e; o = await dbGet('hallazgos', h.id); }
+    var L = listaHz(), fn = L.agregar || L.add || L.registrar;
+    if (Array.isArray(L)) L.push(o); else if (typeof fn === 'function') fn.call(L, o);
+    ENVIADOS[h.id] = 1;
+    window.dispatchEvent(new CustomEvent('jv:hallazgo', { detail: o }));
+  }
+  function cargarHallazgos(ruc) {
+    var L = listaHz(); ENVIADOS = {};
+    if (Array.isArray(L)) for (var i = L.length - 1; i >= 0; i--) if (L[i].origen === 'verificador-contable' && L[i].ruc !== ruc) L.splice(i, 1);
+    if (!ruc) return;
+    dbByIdx('hallazgos', 'ruc', ruc).then(function (l) { if (rucActivo() !== ruc || !Array.isArray(L)) return; l.forEach(function (h) { if (h.origen === 'verificador-contable' && !enviado(h.id)) L.push(h); }); }).catch(function () {});
+  }
+  async function enviarDesde(id) {
+    var c = computeCedula('PS-1', getDS(anioSel), RECS['PS-1'], RECS), n = 0;
+    for (var t of c.tablas) for (var r of t.rows) if ((!id || r.h.id === id) && !enviado(r.h.id)) { await enviarHallazgo(r.h); n++; }
+    say(n + ' hallazgo(s) enviado(s) a NIA 265 / 450.'); pintar();
+  }
 
   /* ===================== PERSISTENCIA DE CÉDULAS ===================== */
   async function asegurarCedulas() {
@@ -730,7 +907,7 @@
   function aniosOpc(ci) { var s = {}; (SRI && SRI.anios || []).forEach(function (a) { s[a] = 1; }); s[ci.anio] = 1; s[new Date().getFullYear()] = 1; return Object.keys(s).sort().reverse(); }
   function cabecera(ci) {
     return '<div class="jc-bar"><label class="sub">Ejercicio <select class="jc-in" data-a="anio">' + aniosOpc(ci).map(function (a) { return '<option ' + (String(a) === String(anioSel || ci.anio) ? 'selected' : '') + '>' + a + '</option>'; }).join('') + '</select></label>' +
-      '<button type="button" class="jc-btn sec" data-a="refrescar">Actualizar lectura SRI</button><span class="jc-estado">' + estadoSriHtml() + '</span></div>';
+      '<button type="button" class="jc-btn sec" data-a="refrescar">Actualizar lectura SRI</button><button type="button" class="jc-btn ok" data-a="importar">Importar saldos desde Contabilidad ERP</button><span class="jc-estado">' + estadoSriHtml() + '</span></div>';
   }
   function marcasCount(rec) { var n = 0; Object.keys(rec.marcas || {}).forEach(function (k) { n += (rec.marcas[k] || []).length; }); return n + (rec.marcasCedula || []).length; }
   function pintar() {
@@ -748,7 +925,7 @@
     }).join('');
     var t = ds.tot, aprob = CATALOGO.filter(function (d) { return RECS[d.codigo].estado === 'aprobado'; }).length;
     root.innerHTML = '<h3 style="margin-top:0">Papeles de trabajo · NIA 230 / 500 · Ejercicio ' + anioSel + '</h3>' + cabecera(ci) +
-      kpisHtml([kv('Ingresos netos (SRI)', money(t.ingresosNetos)), kv('Compras netas (SRI)', money(t.comprasNetas)), kv('Retenciones recibidas', money(t.retRec)), kv('Comprobantes del ejercicio', ds.docs.length), kv('Cédulas aprobadas', aprob + ' / ' + CATALOGO.length)]) +
+      kpisHtml([kv('Ingresos netos (SRI)', money(t.ingresosNetos)), kv('Compras netas (SRI)', money(t.comprasNetas)), kv('Retenciones recibidas', money(t.retRec)), kv('Comprobantes del ejercicio', ds.docs.length), kv('Materialidad global', ds.mat.sinDatos ? 'Sin datos' : money(ds.mat.global)), kv('Cédulas aprobadas', aprob + ' / ' + CATALOGO.length)]) +
       '<h3>Catálogo de cédulas</h3><div class="jc-tw"><table><tr><th>Código</th><th>Cédula</th><th>NIA</th><th>Cifra clave</th><th>Dif. SRI − ERP</th><th>Marcas</th><th>Estado</th><th>Preparó</th><th>Revisó</th><th></th></tr>' + rows + '</table></div>' + leyenda();
     CATALOGO.forEach(function (def) { var rec = RECS[def.codigo]; if (rec.estado === 'aprobado' && rec.hashDatos) hashCedula(computeCedula(def.codigo, ds, rec, RECS)).then(function (h) { var n = root.querySelector('[data-chg="' + def.codigo + '"]'); if (n && h !== rec.hashDatos) n.innerHTML = '<span class="n-medio" title="Los datos fuente cambiaron después de la aprobación">⚠ datos cambiaron</span>'; }); });
   }
@@ -757,11 +934,11 @@
     if (q) rows = rows.filter(function (r) { return r.c.join(' ').toLowerCase().indexOf(q) >= 0; });
     var pages = Math.max(1, Math.ceil(rows.length / CFG.pag)); if (pg >= pages) pg = pages - 1; UI.pg[key] = pg;
     var sl = rows.slice(pg * CFG.pag, (pg + 1) * CFG.pag), apr = rec.estado === 'aprobado';
-    var head = '<tr><th>Marcas</th>' + t.cols.map(function (c) { return '<th class="' + (c.r ? 'r' : '') + '">' + esc(c.t) + '</th>'; }).join('') + '</tr>';
+    var head = '<tr><th>Marcas</th>' + t.cols.map(function (c) { return '<th class="' + (c.r ? 'r' : '') + '">' + esc(c.t) + '</th>'; }).join('') + (t.hz ? '<th>Hallazgo</th>' : '') + '</tr>';
     var body = sl.map(function (r) {
       var mk = t.id + '|' + r.k, a = (rec.marcas || {})[mk] || [], nt = (rec.notasFila || {})[mk];
       return '<tr class="' + (r.f || '') + '"><td class="jc-mk" data-k="' + esc(mk) + '" title="' + esc(nt || (apr ? 'Cédula aprobada' : 'Clic para marcar / anotar')) + '"><span class="jc-sy">' + esc(a.join(' ') + (nt ? ' ✎' : '')) + '</span><span style="color:#9ca3af">' + (apr ? '' : ' ＋') + '</span></td>' +
-        r.c.map(function (x, i) { return '<td class="' + (t.cols[i] && t.cols[i].r ? 'r' : '') + '">' + esc(x) + '</td>'; }).join('') + '</tr>';
+        r.c.map(function (x, i) { return '<td class="' + (t.cols[i] && t.cols[i].r ? 'r' : '') + '">' + esc(x) + '</td>'; }).join('') + (t.hz ? '<td><button type="button" class="jc-btn sec" data-a="hz" data-id="' + esc(r.h.id) + '"' + (enviado(r.h.id) ? ' disabled>✓ Enviado' : '>Enviar') + '</button></td>' : '') + '</tr>';
     }).join('') || '<tr><td colspan="' + (t.cols.length + 1) + '" class="sub">Sin registros.</td></tr>';
     var tot = t.tot && !q ? '<tr class="tot"><td></td>' + t.tot.map(function (x, i) { return '<td class="' + (t.cols[i] && t.cols[i].r ? 'r' : '') + '">' + esc(x) + '</td>'; }).join('') + '</tr>' : '';
     var filtro = t.rows.length > 12 ? '<input class="jc-in" placeholder="Filtrar…" data-q="' + esc(key) + '" value="' + esc(UI.q[key] || '') + '" style="max-width:220px;margin-bottom:6px">' : '';
@@ -776,6 +953,7 @@
     if (apr && rec.hashDatos) { var h = await hashCedula(c); if (h !== rec.hashDatos) cambio = '<div class="jc-al alto">⚠ Los datos fuente (SRI/ERP) cambiaron después de la aprobación. La instantánea conserva las cifras aprobadas; reabra la cédula para actualizarla.</div>'; }
     var estBtn = rec.estado === 'pendiente' ? '<button type="button" class="jc-btn" data-a="est" data-e="revisado">Marcar como Revisado</button>' : rec.estado === 'revisado' ? '<button type="button" class="jc-btn sec" data-a="est" data-e="pendiente">Volver a Pendiente</button> <button type="button" class="jc-btn ok" data-a="est" data-e="aprobado">Aprobar y congelar (SHA-256)</button>' : '<button type="button" class="jc-btn bad" data-a="est" data-e="reabrir">Reabrir</button>';
     var extra = code === 'T-5' ? '<div class="jc-bar"><label class="sub">Umbral de bancarización (USD) <input type="number" class="jc-in" data-f="umbral" value="' + umbralDe(rec) + '" style="width:110px"' + dis + '></label></div>' : '';
+    if (code === 'PS-1') extra = '<div class="jc-bar"><button type="button" class="jc-btn" data-a="hz">Enviar todos a hallazgos (NIA 265 / 450)</button></div>';
     var rehash = code === 'T-7' ? '<div class="jc-bar"><button type="button" class="jc-btn sec" data-a="rehash">Re-verificar SHA-256 (lectura completa, sin caché)</button></div>' : '';
     var mcs = MARCAS.map(function (m) { var on = (rec.marcasCedula || []).indexOf(m.s) >= 0; return '<button type="button" class="jc-btn ' + (on ? '' : 'sec') + '" data-a="mkc" data-s="' + esc(m.s) + '" title="' + esc(m.n + ': ' + m.d) + '"' + dis + '>' + esc(m.s) + '</button>'; }).join(' ');
     var sn = snaps.map(function (s) { return '<tr><td>' + esc(s.sello) + '</td><td>' + esc(s.aprobadoPor) + '</td><td title="' + esc(s.hash) + '"><code>' + esc(s.hash.slice(0, 24)) + '…</code></td><td><button type="button" class="jc-btn sec" data-a="verif" data-id="' + esc(s.id) + '">Verificar integridad</button> <span data-v="' + esc(s.id) + '"></span></td></tr>'; }).join('');
@@ -827,6 +1005,8 @@
         if (a === 'abrir') { UI.vista = 'ced'; UI.code = b.getAttribute('data-c'); pintar(); }
         else if (a === 'volver') { UI.vista = 'cat'; UI.code = null; pintar(); }
         else if (a === 'refrescar') { escanear(true); }
+        else if (a === 'importar') await importarSaldos();
+        else if (a === 'hz') await enviarDesde(b.getAttribute('data-id'));
         else if (a === 'rehash') { escanear(true); say('Re-verificando todos los hashes SHA-256…'); }
         else if (a === 'reconectar') reconectar();
         else if (a === 'est') cambiarEstado(UI.code, b.getAttribute('data-e'));
@@ -872,28 +1052,29 @@
     if (!body._jcBound) { body._jcBound = 1; body.addEventListener('click', function (e) { var b = e.target.closest('[data-a="reconectar"]'); if (b) reconectar(); }); }
     var box = body.querySelector('#jc-sri-box'); if (box) box.parentNode.removeChild(box);
     var tmp = document.createElement('div'); tmp.innerHTML = sriBox(ds);
+    var hayMat = !!(ds && !ds.mat.sinDatos);
     if (t === 0) {
       var bar = body.querySelector('.jaud-bar'); if (bar && bar.parentNode) bar.parentNode.insertBefore(tmp.firstChild, bar.nextSibling); else body.insertBefore(tmp.firstChild, body.firstChild);
-      if (ok) {
+      if (hayMat) {
         var m = ds.mat; setKpi(body, 'Materialidad global', m.sinDatos ? 'Sin datos' : money(m.global)); setKpi(body, 'Materialidad de ejecución', m.sinDatos ? '—' : money(m.ejecucion));
         var dn = ds.docs.filter(function (d) { return d.tp === '01'; }).length; setKpi(body, 'Documentos analizados', String(Math.max(dn, ci.S ? ci.S.enc.conteos.ventas + ci.S.enc.conteos.compras : 0)));
         if (!m.sinDatos) Array.from(body.querySelectorAll('.jaud-warn')).forEach(function (w) { if (/no pudo calcularse/.test(w.textContent)) w.parentNode.removeChild(w); });
       }
-    } else if (t === 1 && ok) {
+    } else if (t === 1 && hayMat) {
       var m1 = ds.mat, h3 = Array.from(body.querySelectorAll('h3')).filter(function (h) { return /Materialidad \(NIA 320\)/.test(h.textContent); })[0];
       if (h3) {
         h3.parentNode.insertBefore(tmp.firstChild, h3.nextSibling);
         var tb = body.querySelector('#jc-sri-box').nextElementSibling; if (tb && tb.tagName === 'TABLE') { tb.outerHTML = matTabla(m1); var kp = body.querySelector('#jc-sri-box').nextElementSibling.nextElementSibling; if (kp && kp.classList.contains('jaud-kpis')) kp.outerHTML = matKpis(m1); }
       }
     } else if (t === 1) { var h31 = Array.from(body.querySelectorAll('h3'))[0]; if (h31) h31.parentNode.insertBefore(tmp.firstChild, h31); }
-    if (ok) persistirMat(ci, ds);
+    if (hayMat) persistirMat(ci, ds);
   }
   async function persistirMat(ci, ds) {
     try {
       var enc = await dbGet('encargos', ci.encId); if (!enc) return; var m = ds.mat, h = stable({ g: m.global, e: m.ejecucion, i: ds.tot.ingresosNetos, c: ds.tot.comprasNetas, r: ds.tot.retRec });
       if (enc.hashSRI === h && enc.materialidad && Math.abs(enc.materialidad.global - m.global) < 0.005) return;
-      enc.materialidad = m; enc.totales = Object.assign({}, enc.totales, { ingresos: ds.tot.ingresosNetos, compras: ds.tot.comprasNetas, retenciones: ds.tot.retRec });
-      enc.fuenteTotales = 'SRI+ERP'; enc.hashSRI = h; enc.actualizado = iso(); await dbPut('encargos', enc);
+      enc.materialidad = m; if (SRI && SRI.estado === 'ok') enc.totales = Object.assign({}, enc.totales, { ingresos: ds.tot.ingresosNetos, compras: ds.tot.comprasNetas, retenciones: ds.tot.retRec });
+      enc.fuenteTotales = SRI && SRI.estado === 'ok' ? 'SRI+ERP' : 'ERP'; enc.hashSRI = h; enc.actualizado = iso(); await dbPut('encargos', enc);
     } catch (e) { console.warn('[Cédulas] no se pudo persistir materialidad', e); }
   }
 
@@ -918,13 +1099,13 @@
   async function onScanDone() {
     var ci = clienteInfo(); if (!ci) return;
     await asegurarCedulas().catch(function () {});
-    var ds = getDS(ci.anio); if (ds && SRI && SRI.estado === 'ok') persistirMat(ci, ds);
+    var ds = getDS(ci.anio); if (ds && !ds.mat.sinDatos) persistirMat(ci, ds);
     try { window.dispatchEvent(new CustomEvent('jv:auditoria-totales', { detail: totalesPublicos(ci.anio) })); } catch (e) {}
     repintar(); refrescarEstado();
   }
   function tick() {
     var ci = clienteInfo(), key = ci ? ci.ruc + '_' + ci.anio : null;
-    if (key !== lastKey) { lastKey = key; SRI = null; DSC = null; RECS = {}; RECS_ENC = ''; anioSel = ci ? ci.anio : null; UI = { vista: 'cat', code: null, pg: {}, q: {} }; if (ci) escanear(false); return; }
+    if (key !== lastKey) { lastKey = key; SRI = null; DSC = null; RECS = {}; RECS_ENC = ''; anioSel = ci ? ci.anio : null; cargarHallazgos(ci ? ci.ruc : ''); UI = { vista: 'cat', code: null, pg: {}, q: {} }; if (ci) escanear(false); return; }
     if (ci && SRI && SRI.estado !== 'sinHandle' && !scanning && document.visibilityState === 'visible' && Date.now() - lastScan > CFG.rescanMs) escanear(false);
     if (ci && SRI && SRI.estado === 'sinPermiso' && !scanning) { leerRaiz().then(function (h) { return h && permisoLectura(h); }).then(function (p) { if (p === 'granted') escanear(true); }).catch(function () {}); }
     if (ci && S0listo(ci) && lastS0 !== ci.encId) { lastS0 = ci.encId; DSC = null; onScanDone().catch(function () {}); }
@@ -942,10 +1123,10 @@
   }
 
   window.JAVTEFA_CEDULAS = {
-    version: '2.0', totales: totalesPublicos, materialidad: function (anio) { var t = totalesPublicos(anio); return t && t.materialidad; }, estado: function () { return SRI; },
+    version: '2.1', importarSaldos: importarSaldos, totales: totalesPublicos, materialidad: function (anio) { var t = totalesPublicos(anio); return t && t.materialidad; }, estado: function () { return SRI; },
     recargar: function (forzar) { return escanear(!!forzar); }, reconectar: reconectar, cedulas: function () { return RECS; },
     abrir: function (code) { UI.vista = 'ced'; UI.code = code; if (window.JAVTEFA_AUDITORIA) window.JAVTEFA_AUDITORIA.abrirCliente(); },
-    __t: { parseDoc: parseDoc, claveValida: claveValida, dvClave: dvClave, cruzar: cruzar, stable: stable, calcMat: calcMat }
+    __t: { parseDoc: parseDoc, claveValida: claveValida, dvClave: dvClave, cruzar: cruzar, stable: stable, calcMat: calcMat, contabilidad: contabilidad, pruebas: pruebas }
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
