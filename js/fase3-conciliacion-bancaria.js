@@ -60,9 +60,16 @@
     if (ws && ws.offsetParent === null) return null;
     try { if (typeof activeCli !== 'undefined' && activeCli && activeCli.ruc) return activeCli; } catch (e) {}
     if (window.activeCli && window.activeCli.ruc) return window.activeCli;
-    var r = activeRuc();   // respaldo: resolver el cliente por RUC en la lista global del ERP
-    if (r) { try { if (typeof clientes !== 'undefined' && Array.isArray(clientes)) { var f = clientes.filter(function (c) { return c && String(c.ruc || c.identificacion || '').trim() === r; })[0]; if (f) { if (!f.ruc) f.ruc = f.identificacion; return f; } } } catch (e) {} }
-    return null;
+    var r = activeRuc(); return r ? findCli(r) : null;   // respaldo: resolver el cliente por RUC en las listas del ERP
+  }
+  function findCli(r) {
+    var found = null;
+    function scan(l) { if (found || !Array.isArray(l)) return; l.forEach(function (c) { if (!found && c && typeof c === 'object' && String(c.ruc || c.identificacion || '').trim() === r) found = c; }); }
+    function deep(o, d) { if (found || !o || typeof o !== 'object' || d > 2) return; if (Array.isArray(o)) { scan(o); return; } Object.keys(o).forEach(function (k) { try { deep(o[k], d + 1); } catch (e) {} }); }
+    try { if (typeof clientes !== 'undefined') scan(clientes); } catch (e) {}
+    ['clientes', 'D', 'DB', 'db', 'erp', 'ERP', 'APP', 'data'].forEach(function (g) { try { deep(window[g], 0); } catch (e) {} });
+    if (found && !found.ruc) found.ruc = found.identificacion;
+    return found;
   }
   function activeRuc() {   // idéntico al Tablero Despacho
     try { if (typeof activeCli !== 'undefined' && activeCli && activeCli.ruc) return String(activeCli.ruc).trim(); } catch (e) {}
@@ -367,9 +374,12 @@
     return { ruc: ruc, accs: accs, accIdx: idx, ventana: pref.ventana != null ? pref.ventana : CFG.ventanaDias, rows: null, hdr: 0, map: {}, bank: [], contra: {}, sel: {}, saldoManual: null, corte: '', res: null, fileName: '', sep: '' };
   }
   function abrir() {
-    var cli = getCli(); if (!cli) return;
+    if (!clienteAbierto()) return;
+    var cli = getCli();
+    injectCss(); var sec = ensureSec(); showSec();
+    if (!cli) { sec.innerHTML = '<div class="jcb"><h2>Conciliación Bancaria Inteligente</h2><div class="jcb-w">No se pudo identificar el cliente activo. Seleccione un cliente y vuelva a abrir el módulo.</div></div>'; return; }
     if (!S || S.ruc !== String(cli.ruc).trim()) S = nuevoEstado(cli);
-    injectCss(); ensureSec(); showSec(); render();
+    render();
   }
   function saldoBanco() { return S.saldoManual != null ? S.saldoManual : S.saldoAuto; }
   function kcard(t, v, n, sub) { return '<div class="jcb-k ' + n + '"><span>' + esc(t) + '</span><b>' + v + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>'; }
