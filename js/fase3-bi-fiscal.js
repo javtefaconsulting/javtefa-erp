@@ -76,23 +76,36 @@
 
   /* ===================== CLIENTE ACTIVO (aislamiento por RUC) ===================== */
   function getCli() {
-    var ws = document.getElementById('workspace');
-    if (ws && ws.offsetParent === null) return null;
-    var cli = null;
-    try { if (typeof activeCli !== 'undefined' && activeCli && activeCli.ruc) cli = activeCli; } catch (e) {}
-    if (!cli && window.activeCli && window.activeCli.ruc) cli = window.activeCli;
-    if (!cli) {
-      try {
-        var raw = localStorage.getItem('javtefa_erp_v1') || localStorage.getItem('jv_data') || localStorage.getItem('erpData');
-        if (raw) {
-          var d = JSON.parse(raw), list = d.clientes || d.clients || [];
-          var cid = d.activeCliId || d.clienteActivo || localStorage.getItem('activeCliId');
-          if (cid) cli = list.filter(function (x) { return String(x.id) === String(cid) || String(x.ruc) === String(cid); })[0] || null;
+    var _ws = document.getElementById('workspace');
+    if (_ws && _ws.offsetParent === null) return null; // sin cliente abierto
+    try { if (typeof activeCli !== 'undefined' && activeCli && activeCli.ruc) return activeCli; } catch (e) {}
+    if (window.activeCli && window.activeCli.ruc) return window.activeCli;
+    try {
+      var raw = localStorage.getItem('javtefa_erp_v1') || localStorage.getItem('jv_data') || localStorage.getItem('erpData');
+      if (raw) {
+        var d = JSON.parse(raw);
+        var list = d.clientes || d.clients || [];
+        var cid = d.activeCliId || d.clienteActivo || localStorage.getItem('activeCliId');
+        if (cid) {
+          var f = list.find(function (c) { return String(c.id) === String(cid) || String(c.ruc) === String(cid); });
+          if (f) return f;
         }
-      } catch (e) {}
+        var txtHdr = document.body ? document.body.innerText : '';
+        var m = txtHdr.match(/\b(\d{13})\b/);
+        if (m && list.length) {
+          var f2 = list.find(function (c) { return String(c.ruc) === m[1]; });
+          if (f2) return f2;
+        }
+      }
+    } catch (e) {}
+    var bodyTxt = document.body ? document.body.innerText : '';
+    var mRuc = bodyTxt.match(/\b(\d{13})\b/);
+    if (mRuc) {
+      var pill = document.querySelector('header .bg-amber-500, header .bg-yellow-500, [class*="cliente"]');
+      var nom = (pill && pill.textContent.trim()) || 'Cliente ' + mRuc[1];
+      return { id: mRuc[1], ruc: mRuc[1], nombre: nom, razonSocial: nom, contData: {} };
     }
-    if (!cli || !/^\d{13}$/.test(String(cli.ruc || '').trim())) return null;
-    return cli;
+    return null;
   }
   function ownerOk(o, ruc) {   // descarta registros etiquetados con otro RUC propietario
     var t = first(o, ['rucEmpresa', 'empresaRuc', 'rucContribuyente', 'tenantRuc']);
@@ -413,32 +426,59 @@
       '.jbi-tot td{font-weight:700;background:#f9fafb}.jbi-nav{cursor:pointer}';
     document.head.appendChild(s);
   }
-  function host() { var r = document.getElementById('sec-cDash'); return (r && r.parentNode) || document.getElementById('workspace') || document.body; }
+  function getHost() {
+    // Clientes: <div id="workspace"> (hermanas sec-cDash, sec-cFact...)
+    var ref = document.getElementById('sec-cDash');
+    if (ref && ref.parentNode) return ref.parentNode;
+    return document.getElementById('workspace') || document.body;
+  }
   function ensureSec() {
-    var el = document.getElementById(CFG.secId);
+    var el = document.getElementById(CFG.secId), host = getHost();
     if (!el) { el = document.createElement('section'); el.id = CFG.secId; }
-    el.classList.add('sec'); el.classList.remove('active', 'hidden');
-    var h = host(); if (el.parentNode !== h) h.appendChild(el);
+    el.classList.add('sec');                 // misma clase que las demás vistas
+    el.classList.remove('active', 'hidden'); // el ERP usa "on", no "active"
+    if (el.parentNode !== host) host.appendChild(el);
     return el;
   }
   function showSec() {
-    var ws = document.getElementById('workspace'); if (ws) ws.classList.remove('hidden');
-    (document.querySelector('main') || document).querySelectorAll('.sec').forEach(function (s) { s.classList.toggle('on', s.id === CFG.secId); s.style.display = ''; });
+    var ws = document.getElementById('workspace');
+    var main = document.querySelector('main');
+    if (ws) ws.classList.remove('hidden');
+    (main || document).querySelectorAll('.sec').forEach(function (s) {
+      s.classList.toggle('on', s.id === CFG.secId);
+      s.style.display = '';                  // la visibilidad la manda solo la clase .sec.on
+    });
     var nav = document.getElementById(CFG.navCliente);
-    if (nav) { nav.querySelectorAll('.nav-a.on').forEach(function (b) { b.classList.remove('on'); }); var m = nav.querySelector('[data-jbi="1"]'); if (m) m.classList.add('on'); }
+    if (nav) nav.querySelectorAll('.nav-a.on').forEach(function (b) { b.classList.remove('on'); });
+    var mine = nav && nav.querySelector('[data-jbi="cliente"]');
+    if (mine) mine.classList.add('on');
+  }
+  function placeBtn(b, aside) {            // justo debajo de "Auditoría Integral"; si aún no existe, al final del último .seg-c
+    var aud = aside.querySelector('[data-jaud="cliente"]');
+    if (aud && aud.parentNode) { if (aud.nextSibling !== b) aud.parentNode.insertBefore(b, aud.nextSibling); return; }
+    if (b.parentNode) return;
+    var cont = aside.querySelector('nav') || aside, segs = cont.querySelectorAll('.seg-c');
+    (segs.length ? segs[segs.length - 1] : cont).appendChild(b);
   }
   function injectBtn() {
-    var aside = document.getElementById(CFG.navCliente); if (!aside || aside.querySelector('[data-jbi="1"]')) return;
-    var cont = aside.querySelector('nav') || aside, segs = cont.querySelectorAll('.seg-c'), parent = segs.length ? segs[segs.length - 1] : cont;
-    var b = document.createElement('a'); b.className = 'nav-a jbi-nav'; b.setAttribute('data-jbi', '1'); b.setAttribute('data-s', 'cBIFiscal');
+    var aside = document.getElementById(CFG.navCliente);
+    if (!aside) return;
+    var ex = aside.querySelector('[data-jbi="cliente"]');
+    if (ex && ex.classList.contains('nav-a')) { placeBtn(ex, aside); return; }
+    if (ex) ex.remove();
+    var b = document.createElement('a');
+    b.className = 'nav-a jbi-nav';
+    b.setAttribute('data-jbi', 'cliente');
+    b.setAttribute('data-s', 'cBIFiscal');
     b.innerHTML = '<i class="fas fa-chart-line"></i> BI Fiscal Gerencial';
     b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); abrir(); });
-    parent.appendChild(b);
+    placeBtn(b, aside);
   }
   function syncNav() {
-    var cli = getCli(), aside = document.getElementById(CFG.navCliente); if (!aside) return;
-    var ex = aside.querySelector('[data-jbi="1"]');
-    if (cli) injectBtn(); else if (ex) ex.remove();
+    var navC = document.getElementById(CFG.navCliente);
+    if (!navC) return;
+    var ex = navC.querySelector('[data-jbi="cliente"]');
+    if (getCli()) injectBtn(); else if (ex) ex.remove();
   }
 
   /* ===================== RENDER ===================== */
@@ -591,8 +631,15 @@
       }
     } catch (e) { try { console.error('[BI Fiscal]', e); } catch (_) {} }
   }
-  setInterval(tick, CFG.pollMs);
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tick); else tick();
+  function init() {
+    injectCss();
+    tick();
+    setInterval(tick, CFG.pollMs);
+    var obs = new MutationObserver(function () { syncNav(); });
+    var n = document.getElementById(CFG.navCliente);
+    if (n) obs.observe(n, { childList: true });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
   window.JAVTEFA_BI_FISCAL = { calcular: calcular, abrir: abrir, exportarPDF: exportPDF, params: P };
 })();
