@@ -60,7 +60,23 @@
     if (ws && ws.offsetParent === null) return null;
     try { if (typeof activeCli !== 'undefined' && activeCli && activeCli.ruc) return activeCli; } catch (e) {}
     if (window.activeCli && window.activeCli.ruc) return window.activeCli;
+    var r = activeRuc();   // respaldo: resolver el cliente por RUC en la lista global del ERP
+    if (r) { try { if (typeof clientes !== 'undefined' && Array.isArray(clientes)) { var f = clientes.filter(function (c) { return c && String(c.ruc || c.identificacion || '').trim() === r; })[0]; if (f) { if (!f.ruc) f.ruc = f.identificacion; return f; } } } catch (e) {} }
     return null;
+  }
+  function activeRuc() {   // idéntico al Tablero Despacho
+    try { if (typeof activeCli !== 'undefined' && activeCli && activeCli.ruc) return String(activeCli.ruc).trim(); } catch (e) {}
+    if (window.activeCli && window.activeCli.ruc) return String(window.activeCli.ruc).trim();
+    var h = document.getElementById('hdrCli'), m = h && (h.textContent || '').match(/\b(\d{10,13})\b/);
+    if (m) return m[1];
+    var b = document.body ? document.body.innerText.match(/\b(\d{13})\b/) : null;
+    return b ? b[1] : null;
+  }
+  function clienteAbierto() {   // idéntico al Tablero Despacho
+    var ws = document.getElementById('workspace');
+    if (ws && ws.offsetParent === null) return false;
+    var nav = document.getElementById(CFG.navCliente);
+    return !!(nav && nav.offsetParent !== null) || !!activeRuc();
   }
   function storeLoad(ruc) { try { return JSON.parse(localStorage.getItem(CFG.storeKey + ruc) || '{}') || {}; } catch (e) { return {}; } }
   function storeSave(ruc, o) { try { localStorage.setItem(CFG.storeKey + ruc, JSON.stringify(o)); } catch (e) {} }
@@ -341,7 +357,7 @@
   function syncNav() {
     var navC = document.getElementById(CFG.navCliente); if (!navC) return;
     var ex = navC.querySelector('[data-jcb="cliente"]');
-    if (getCli()) injectBtn(); else if (ex) ex.remove();
+    if (clienteAbierto()) injectBtn(); else if (ex) ex.remove();
   }
 
   /* ===================== ESTADO / RENDER ===================== */
@@ -499,7 +515,7 @@
   function init() {
     injectCss(); tick(); setInterval(tick, CFG.pollMs);
     var obs = new MutationObserver(function () { syncNav(); });
-    var n = document.getElementById(CFG.navCliente); if (n) obs.observe(n, { childList: true });
+    var n = document.getElementById(CFG.navCliente); if (n) obs.observe(n, { childList: true, subtree: true });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
