@@ -171,6 +171,7 @@
   function evalAuto(c, x) {
     var a = c.auto; if (!a) return null;
     if (!x.S) return res('pendiente', 'Sin datos del encargo.');
+    if (a.k === 'sri') return evalSri(c);
     if (a.k === 'mat') return x.S.mat && !x.S.mat.sinDatos ? res('cumple', 'Materialidad global ' + money(x.S.mat.global) + '.') : res('observacion', 'Materialidad no calculable: faltan ingresos, activos o utilidad.');
     if (a.k === 'manifest') {
       if (!x.sri || x.sri.estado !== 'ok') return res('pendiente', 'Carpeta SRI no leída.');
@@ -218,6 +219,236 @@
     var den = o.total - o.na; o.pct = den ? Math.round(o.cumple / den * 100) : 0;
     return o;
   }
+
+  /* ===================== LECTURA SRI + CRUCES FISCALES ===================== */
+  /* Umbral: LRTI Art. 103, operaciones superiores a USD 500. Casilleros: confirmar contra el formulario vigente. */
+  var FIS = { umbral: 50000, cas: { ventas: '419', ivaCompras: '564', retIva: '609', f103: '499' } };
+  var D = null, leyendo = null;
+  function dg(s) { return String(s || '').replace(/\D/g, ''); }
+  function mismoRuc(a, b) { a = dg(a); b = dg(b); return a.length >= 10 && b.length >= 10 && a.slice(0, 10) === b.slice(0, 10); }
+  function cliAct() { var c = typeof activeCli !== 'undefined' && activeCli ? activeCli : window.activeCli; var x = ctx(); return c && x.S && mismoRuc(c.ruc || c.ident, x.S.ruc) ? c : null; }
+  function claveD() { var x = ctx(); return x.S ? dg(x.S.ruc) + '|' + x.S.anio : ''; }
+  function datos() { return D && D.key === claveD() ? D : null; }
+  function cts(v) { if (typeof v !== 'number') { v = String(v || '').replace(/[^0-9,.\-]/g, ''); v = v.lastIndexOf(',') > v.lastIndexOf('.') ? v.replace(/\./g, '').replace(',', '.') : v.replace(/,/g, ''); } return Math.round((Number(v) || 0) * 100); }
+  function usd(c) { return money(c / 100); }
+  function fechaIso(f) { var m = String(f || '').match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : String(f || '').slice(0, 10); }
+  function mod11(k) { if (!/^\d{49}$/.test(k)) return false; for (var s = 0, f = 2, i = 47; i >= 0; i--) { s += +k[i] * f; f = f === 7 ? 2 : f + 1; } var d = 11 - s % 11; return (d === 11 ? 0 : d === 10 ? 1 : d) === +k[48]; }
+
+  function kvSri(k, v) { /* misma base que archivador-sri-v2.js */
+    return new Promise(function (ok, no) {
+      var o = indexedDB.open('javtefa_archivador', 1);
+      o.onupgradeneeded = function () { o.result.createObjectStore('h'); };
+      o.onerror = function () { no(o.error); };
+      o.onsuccess = function () {
+        var tx = o.result.transaction('h', v === undefined ? 'readonly' : 'readwrite'), s = tx.objectStore('h'), r = v === undefined ? s.get(k) : s.put(v, k);
+        tx.oncomplete = function () { o.result.close(); ok(r.result); };
+        tx.onerror = tx.onabort = function () { o.result.close(); no(tx.error); };
+      };
+    });
+  }
+
+  function leerXml(txt, ruc) {
+    var p = function (t) { return new DOMParser().parseFromString(t, 'text/xml'); };
+    var v = function (n, t) { var e = n.getElementsByTagName(t)[0]; return e ? e.textContent.trim() : ''; };
+    var all = function (n, t) { return Array.from(n.getElementsByTagName(t)); };
+    var d = p(txt), inner = v(d, 'comprobante'), f = inner ? p(inner) : d, k = v(f, 'claveAcceso'), tp = k.substr(8, 2), estado = v(d, 'estado');
+    if (!/^\d{49}$/.test(k) || (estado && estado !== 'AUTORIZADO')) return null;
+    var emi = v(f, 'ruc'), rec = v(f, { '03': 'identificacionProveedor', '07': 'identificacionSujetoRetenido', '06': 'identificacionDestinatario' }[tp] || 'identificacionComprador');
+    var rol = mismoRuc(emi, ruc) ? 'emitidas' : mismoRuc(rec, ruc) ? 'recibidas' : null;
+    if (!rol) return null; /* aislamiento: otro RUC */
+    var iva = all(f, tp === '05' ? 'impuesto' : 'totalImpuesto').filter(function (t) { return v(t, 'codigo') === '2'; }).reduce(function (s, t) { return s + cts(v(t, 'valor')); }, 0);
+    var ret = { renta: 0, iva: 0 };
+    if (tp === '07') { /* esquema 2.0.0: <retencion>; 1.0.0: <impuesto> */
+      var l = all(f, 'retencion'); if (!l.length) l = all(f, 'impuesto');
+      l.forEach(function (t) { var c = v(t, 'codigo'); if (c === '1') ret.renta += cts(v(t, 'valorRetenido')); else if (c === '2') ret.iva += cts(v(t, 'valorRetenido')); });
+    }
+    return { clave: k, tp: tp, rol: rol, fecha: fechaIso(v(f, 'fechaEmision')), tercero: rol === 'emitidas' ? rec : emi,
+      serie: [v(f, 'estab'), v(f, 'ptoEmi'), v(f, 'secuencial')].join('-'), base: cts(v(f, 'totalSinImpuestos')), iva: iva,
+      total: cts(v(f, { '04': 'valorModificacion', '05': 'valorTotal' }[tp] || 'importeTotal')), ret: ret,
+      pagos: all(f, 'pago').map(function (t) { return { f: v(t, 'formaPago'), v: cts(v(t, 'total')) }; }), xml: true };
+  }
+  function deRegistro(r, ruc) { /* registro 'reg:<ident>' o fila TXT */
+    var rol = mismoRuc(r.rucEmisor, ruc) ? 'emitidas' : mismoRuc(r.receptorId, ruc) ? 'recibidas' : null;
+    return rol && { clave: r.clave, tp: r.codigo || String(r.clave).substr(8, 2), rol: rol, fecha: fechaIso(r.fechaEmision), tercero: rol === 'emitidas' ? r.receptorId : r.rucEmisor, serie: r.serie, base: cts(r.subtotal), iva: cts(r.iva), total: cts(r.total), ret: null, pagos: [], xml: false };
+  }
+
+  async function entradas(dir) { var o = []; for await (var e of dir.values()) o.push(e); return o; }
+  async function leerDisco(raiz, c, ruc, anio, out) {
+    var map = {}; try { map = JSON.parse(localStorage.getItem('jv_carpetas_sri')) || {}; } catch (e) {}
+    var id = dg(c.ident || c.ruc), dirs = (await entradas(raiz)).filter(function (e) { return e.kind === 'directory'; });
+    var nom = map[id] || map[id.slice(0, 10)] || c.carpetaSri || c.carpeta_sri || c.carpetaSRI || c.carpeta;
+    var cand = dirs.filter(function (d) { return nom ? d.name === nom : d.name.indexOf(id.slice(0, 10)) >= 0; });
+    if (cand.length !== 1) { out.avisos.push('No se identificó la carpeta del cliente: elíjala en el selector del Dashboard.'); return; }
+    out.carpeta = cand[0].name;
+    async function andar(dir, nivel) {
+      var es = await entradas(dir), sub = {}, man = null;
+      es.forEach(function (e) { if (e.kind === 'directory') sub[e.name] = e; else if (e.name === 'MANIFIESTO_INTEGRIDAD.json') man = e; });
+      var m = {};
+      if (man) try { m = JSON.parse(await (await man.getFile()).text()).comprobantes || {}; out.manifiestos.push(man.name); } catch (e) { out.avisos.push('Manifiesto ilegible en ' + dir.name); }
+      var vistos = {};
+      if (sub.xml) for (var e of await entradas(sub.xml)) {
+        if (e.kind !== 'file' || !/\.xml$/i.test(e.name)) continue;
+        var buf = new Uint8Array(await (await e.getFile()).arrayBuffer()), q = leerXml(new TextDecoder().decode(buf), ruc);
+        if (!q) { out.avisos.push('XML omitido (ilegible, no autorizado o de otro RUC): ' + e.name); continue; }
+        vistos[e.name] = 1;
+        var g = m[q.clave];
+        if (g && g.archivo === e.name && (await sha256(buf)) !== g.sha256) out.alterados.push(q.clave);
+        out.docs[q.clave] = q;
+      }
+      Object.keys(m).forEach(function (k) { if (!vistos[m[k].archivo]) out.faltantes.push(k); });
+      if (sub.txt) for (var t of await entradas(sub.txt)) {
+        if (t.kind !== 'file' || !/\.txt$/i.test(t.name)) continue;
+        var ls = (await (await t.getFile()).text()).split(/\r?\n/), h = ls[0].split('\t');
+        ls.slice(1).forEach(function (ln) {
+          var f = {}; ln.split('\t').forEach(function (val, i) { f[h[i]] = val; });
+          var k = f.CLAVE_ACCESO; if (!k || out.docs[k]) return;
+          var r = deRegistro({ clave: k, rucEmisor: f.RUC_EMISOR, receptorId: f.IDENTIFICACION_RECEPTOR, fechaEmision: f.FECHA_EMISION, serie: f.SERIE_COMPROBANTE, subtotal: f.VALOR_SIN_IMPUESTOS, iva: f.IVA, total: f.IMPORTE_TOTAL }, ruc);
+          if (r) out.docs[k] = r;
+        });
+      }
+      if (nivel < 3) for (var n in sub) if (!/^(xml|txt|ride)$/.test(n) && (nivel > 0 || n === String(anio))) await andar(sub[n], nivel + 1);
+    }
+    await andar(cand[0], 0);
+  }
+
+  function leerSRI() {
+    if (leyendo) return leyendo;
+    leyendo = (async function () {
+      var x = ctx(), c = cliAct(); if (!c) return;
+      var key = claveD(), ruc = x.S.ruc, anio = x.S.anio;
+      var out = { key: key, docs: {}, manifiestos: [], avisos: [], alterados: [], faltantes: [], carpeta: '', disco: false };
+      for (var id of Array.from(new Set([dg(c.ident), dg(c.ruc)].filter(Boolean)))) {
+        var reg = (await kvSri('reg:' + id)) || {};
+        Object.keys(reg).forEach(function (k) { var r = deRegistro(reg[k], ruc); if (r) out.docs[k] = r; });
+      }
+      ((await kvSri('pend')) || []).forEach(function (lote) { lote.forEach(function (it) { var q = leerXml(new TextDecoder().decode(it instanceof Uint8Array ? it : it.b), ruc); if (q) out.docs[q.clave] = q; }); });
+      try {
+        var h = await kvSri('raiz');
+        if (h && (await h.queryPermission({ mode: 'read' })) === 'granted') { out.disco = true; await leerDisco(h, c, ruc, anio, out); }
+      } catch (e) { out.avisos.push('No se pudo leer la carpeta: ' + e.message); }
+      Object.keys(out.docs).forEach(function (k) { if (out.docs[k].fecha.slice(0, 4) !== String(anio)) delete out.docs[k]; });
+      if (key === claveD()) D = out; /* si cambió de cliente durante la lectura, se descarta */
+    })().catch(function (e) { console.error('[Cumplimiento SRI]', e); }).then(function () { leyendo = null; pintar(); });
+    return leyendo;
+  }
+  async function vincularSRI() {
+    var h = await kvSri('raiz');
+    if (!h) { if (!window.showDirectoryPicker) return say('Use Chrome o Edge (File System Access API).', true); h = await window.showDirectoryPicker({ id: 'sri', mode: 'readwrite' }); await kvSri('raiz', h); }
+    else if ((await h.requestPermission({ mode: 'readwrite' })) !== 'granted') return say('Sin permiso sobre la carpeta SRI.', true);
+    if (leyendo) await leyendo;
+    D = null; await leerSRI();
+  }
+
+  function lista(v) { return Array.isArray(v) ? v : v && typeof v === 'object' ? Object.keys(v).map(function (k) { return Object.assign({ _k: k }, v[k]); }) : []; }
+  function prim(o, ks) { for (var i = 0; i < ks.length; i++) if (o[ks[i]] != null && o[ks[i]] !== '') return o[ks[i]]; return ''; }
+  function declaraciones(c, nombre, anio) { /* c.<nombre> o c.contData.<nombre>: nunca variables globales */
+    return lista(c[nombre] || (c.contData || {})[nombre]).map(function (d) {
+      var p = String(prim(d, ['periodo', 'mes', 'fecha', '_k'])), m = p.match(/(20\d\d)\D?(\d\d)/) || [], r = p.match(/^(\d\d)\D(20\d\d)/);
+      if (r) m = [0, r[2], r[1]];
+      return { anio: String(d.anio || m[1] || ''), mes: Number(m[2] || d.mes) || 0, cas: d.casilleros || d.cas || d };
+    }).filter(function (d) { return d.anio === String(anio); });
+  }
+  function casill(decs, n) { var hay = false, t = 0; decs.forEach(function (d) { var v = prim(d.cas, [n, 'c' + n, 'cas' + n]); if (v !== '') { hay = true; t += cts(v); } }); return hay ? t : null; }
+
+  function cruces(c, anio, data) {
+    var cd = c.contData || {}, docs = Object.keys(data.docs).map(function (k) { return data.docs[k]; });
+    var del = function (l) { return lista(l).filter(function (e) { var f = fechaIso(prim(e, ['fecha', 'fechaEmision'])); return !e.anulado && !e.anulada && !/anulad/i.test(e.estado || '') && (!f || f.slice(0, 4) === String(anio)); }); };
+    var ven = del(cd.ventas || cd.sales), com = del(cd.compras || cd.purchases), ret = del(cd.retenciones || cd.retentions);
+    var sum = function (l, ks) { return l.reduce(function (s, e) { return s + cts(prim(e, ks)); }, 0); };
+    var BASE = ['subtotal', 'baseImponible', 'base', 'subTotalSinImpuestos'], IVA = ['iva', 'valorIva', 'montoIva'], VRET = ['valorRetenido', 'retenido', 'valor', 'total'];
+    var sri = function (filtro, campo) { var l = docs.filter(filtro); return l.length ? l.reduce(function (s, d) { return s + (d.tp === '04' ? -1 : 1) * campo(d); }, 0) : null; };
+    var esVenta = function (d) { return d.rol === 'emitidas' && /^(01|04|05)$/.test(d.tp); };
+    var esCompra = function (d) { return (d.rol === 'recibidas' && /^(01|04|05)$/.test(d.tp)) || (d.rol === 'emitidas' && d.tp === '03'); };
+    var retD = function (rol) { return function (d) { return d.tp === '07' && d.rol === rol && d.ret; }; };
+    var esRec = function (r) { return /recib|venta/i.test(prim(r, ['rol', 'tipo', 'origen'])); };
+    var reg = String(prim(c, ['regimen', 'régimen', 'tipoContribuyente'])), popular = /popular/i.test(reg), semestral = /emprendedor|semestral/i.test(reg);
+    var f104 = declaraciones(c, 'f104H', anio), f103 = declaraciones(c, 'f103H', anio), filas = [], H = [];
+    function hall(id, sev, titulo, cond, imp) { H.push({ id: id, severidad: sev, titulo: titulo, condicion: cond, importe: imp / 100 }); }
+    function fila(id, g, titulo, a, b, d, soloExceso) {
+      var difs = [];
+      if (a != null && b != null && Math.abs(a - b) > 0) difs.push(['SRI vs ERP', a - b]);
+      var ref = a != null ? a : b;
+      if (ref != null && d != null && (soloExceso ? d > ref : d !== ref)) difs.push(['Declaración vs ' + (a != null ? 'SRI' : 'ERP'), d - ref]);
+      var est = difs.length ? 'observacion' : [a, b, d].filter(function (v) { return v != null; }).length > 1 ? 'cumple' : 'pendiente';
+      filas.push({ id: id, g: g, titulo: titulo, sri: a, erp: b, dec: d, estado: est });
+      difs.forEach(function (z) { hall(id + '-' + z[0], 'media', titulo + ': diferencia ' + z[0], 'Diferencia de ' + usd(z[1]) + ' en el ejercicio ' + anio + '. Verificar antes la cobertura de la descarga SRI.', z[1]); });
+    }
+    fila('V-BASE', 'V', 'Ventas netas (sin impuestos)', sri(esVenta, function (d) { return d.tp === '05' ? d.total - d.iva : d.base; }), ven.length ? sum(ven, BASE) : null, casill(f104, FIS.cas.ventas));
+    fila('C-BASE', 'C', 'Compras netas (sin impuestos)', sri(esCompra, function (d) { return d.base; }), com.length ? sum(com, BASE) : null, null);
+    fila('C-IVA', 'C', 'IVA en compras / crédito tributario', sri(esCompra, function (d) { return d.iva; }), com.length ? sum(com, IVA) : null, casill(f104, FIS.cas.ivaCompras), true);
+    var re = ret.filter(function (r) { return !esRec(r); }), rr = ret.filter(esRec);
+    fila('R-EMI', 'R', 'Retenciones de renta emitidas', sri(retD('emitidas'), function (d) { return d.ret.renta; }), null, casill(f103, FIS.cas.f103));
+    fila('R-EMIT', 'R', 'Retenciones emitidas (renta + IVA)', sri(retD('emitidas'), function (d) { return d.ret.renta + d.ret.iva; }), re.length ? sum(re, VRET) : null, null);
+    fila('R-REC', 'R', 'Retenciones recibidas (renta + IVA)', sri(retD('recibidas'), function (d) { return d.ret.renta + d.ret.iva; }), rr.length ? sum(rr, VRET) : null, null);
+    fila('R-IVAR', 'R', 'Retenciones de IVA recibidas', sri(retD('recibidas'), function (d) { return d.ret.iva; }), null, casill(f104, FIS.cas.retIva), true);
+
+    /* Presentación: solo meses vencidos con movimiento */
+    var hoy = new Date(), tope = Number(anio) < hoy.getFullYear() ? 12 : hoy.getMonth();
+    function faltan(decs, cond, id, form) {
+      var m = []; for (var i = 1; i <= tope; i++) { var mm = anio + '-' + (i < 10 ? '0' : '') + i; if (docs.some(function (d) { return d.fecha.slice(0, 7) === mm && cond(d); }) && !decs.some(function (z) { return z.mes === i; })) m.push(i); }
+      if (m.length) hall(id, 'alta', 'Formulario ' + form + ' no consta en el ERP', 'Meses con movimiento sin declaración registrada: ' + m.join(', ') + '/' + anio + '. Confirmar en SRI en línea.', 0);
+    }
+    if (!popular && !semestral) faltan(f104, function (d) { return esVenta(d) || esCompra(d); }, 'P-104', '104');
+    faltan(f103, function (d) { return d.tp === '07' && d.rol === 'emitidas'; }, 'P-103', '103');
+
+    /* Bancarización */
+    var banc = [];
+    var soporte = function (e) { var b = e.bancarizacion || e; return !!(prim(b, ['institucionFinanciera', 'institucion', 'banco']) && prim(b, ['numComprobantePago', 'numeroComprobantePago', 'comprobantePago', 'referenciaPago', 'numComprobante', 'comprobante'])); };
+    var usados = [];
+    docs.filter(function (d) { return d.rol === (d.tp === '03' ? 'emitidas' : 'recibidas') && /^(01|03)$/.test(d.tp) && d.total > FIS.umbral; }).forEach(function (d) {
+      var e = com.filter(function (q) { return prim(q, ['claveAcceso', 'clave', 'autorizacion']) === d.clave || (dg(prim(q, ['numero', 'numDoc', 'numeroDocumento'])) === dg(d.serie) && mismoRuc(prim(q, ['ruc', 'rucProveedor', 'identificacion']), d.tercero)); })[0];
+      if (e) usados.push(e);
+      if (e && soporte(e)) return;
+      var efectivo01 = d.pagos.some(function (p) { return p.f === '01' && p.v > 0; });
+      banc.push({ doc: d.serie, tercero: d.tercero, total: d.total, motivo: efectivo01 ? 'XML declara pago sin sistema financiero (01)' : 'Sin institución y comprobante de pago en el ERP' });
+    });
+    com.forEach(function (e) { var t = cts(prim(e, ['total', 'importeTotal', 'valorTotal'])); if (usados.indexOf(e) < 0 && t > FIS.umbral && !soporte(e)) { var s = String(prim(e, ['numero', 'numDoc', 'numeroDocumento'])); if (!banc.some(function (b) { return dg(b.doc) === dg(s); })) banc.push({ doc: s, tercero: prim(e, ['ruc', 'rucProveedor', 'identificacion', 'proveedor']), total: t, motivo: 'Compra del ERP sin institución y comprobante de pago' }); } });
+    banc.forEach(function (b) { hall('BA-' + dg(b.tercero) + '-' + dg(b.doc), 'alta', 'Bancarización: ' + b.doc + ' (' + b.tercero + ')', usd(b.total) + '. ' + b.motivo + '.', b.total); });
+    if (data.alterados.length) hall('INT-ALT', 'alta', 'XML alterados respecto del manifiesto', data.alterados.join(', '), 0);
+    if (data.faltantes.length) hall('INT-FAL', 'media', 'XML del manifiesto ausentes o ilegibles', data.faltantes.join(', '), 0);
+    return { filas: filas, banc: banc, hall: H, n: docs.length, sinXml: docs.filter(function (d) { return !d.xml; }).length, popular: popular };
+  }
+  function crucesAct() { var d = datos(), c = cliAct(); return d && c ? cruces(c, ctx().S.anio, d) : null; }
+
+  function evalSri(c) {
+    var d = datos(), k = crucesAct();
+    if (c.id === 'DF-01') {
+      if (!d || !d.disco) return res('pendiente', 'Manifiesto no leído: use «Vincular / Leer carpeta SRI».');
+      return d.manifiestos.length && !d.alterados.length && !d.faltantes.length ? res('cumple', d.manifiestos.length + ' manifiesto(s) verificados.') : res('observacion', d.manifiestos.length + ' manifiesto(s) · ' + d.alterados.length + ' alterados · ' + d.faltantes.length + ' faltantes.');
+    }
+    if (!k || !k.n) return res('pendiente', 'Sin comprobantes SRI del ejercicio para este RUC.');
+    if (c.id === 'CE-01') { var mal = Object.keys(d.docs).filter(function (q) { return !mod11(q); }).length; return mal || d.alterados.length ? res('observacion', mal + ' clave(s) inválidas · ' + d.alterados.length + ' alterados.') : res('cumple', k.n + ' claves válidas y únicas.'); }
+    if (c.id === 'BA-01') return k.banc.length ? res('observacion', k.banc.length + ' operación(es) sobre USD 500 sin soporte bancario.') : d.disco && !k.sinXml ? res('cumple', 'Sin operaciones observadas.') : res('pendiente', 'Lectura parcial: faltan XML.');
+    var f = k.filas.filter(function (z) { return z.g === (c.id === 'IV-01' ? 'V' : 'R') && z.dec != null; });
+    if (!f.length) return res('pendiente', 'No constan declaraciones en el ERP.');
+    return f.some(function (z) { return z.estado !== 'cumple'; }) ? res('observacion', 'Hay diferencias contra lo declarado (ver cruces).') : res('cumple', 'Totales declarados concilian.');
+  }
+  ['CE-01', 'DF-01', 'BA-01', 'IV-01', 'RT-02'].forEach(function (id) { ctrlDe(id).auto = { k: 'sri' }; });
+
+  function crucesH() {
+    var d = datos(), k = crucesAct();
+    var h = '<h3>Cruces fiscales SRI · ERP · Declaraciones</h3><div class="jcu-bar"><button type="button" class="jcu-btn" data-a="sri">Vincular / Leer carpeta SRI</button>' + (k && k.hall.length ? '<button type="button" class="jcu-btn sec" data-a="hall">Enviar ' + k.hall.length + ' sugerencia(s) a Hallazgos</button>' : '') + '</div>';
+    if (!k) return h + '<div class="sub">Leyendo comprobantes del cliente…</div>';
+    var v = function (n) { return n == null ? '—' : usd(n); };
+    h += '<div class="sub">' + k.n + ' comprobante(s) · ' + d.manifiestos.length + ' manifiesto(s)' + (d.carpeta ? ' · carpeta «' + esc(d.carpeta) + '»' : '') + (d.disco ? '' : ' · solo registro interno (carpeta sin autorizar)') + (k.sinXml ? ' · ' + k.sinXml + ' sin XML (sin retenciones ni forma de pago)' : '') + (k.popular ? ' · RIMPE negocio popular: sin control de presentación del 104' : '') + '</div>';
+    h += '<div class="jcu-tw"><table><tr><th>Cruce</th><th>SRI (XML)</th><th>ERP</th><th>Declarado</th><th>Estado</th></tr>' + k.filas.map(function (f) { return '<tr><td>' + esc(f.titulo) + '</td><td>' + v(f.sri) + '</td><td>' + v(f.erp) + '</td><td>' + v(f.dec) + '</td><td>' + badge(f.estado) + '</td></tr>'; }).join('') + '</table></div>';
+    if (k.hall.length) h += '<div class="jcu-tw"><table><tr><th>Sugerencia</th><th>Detalle</th></tr>' + k.hall.map(function (z) { return '<tr><td>' + esc(z.titulo) + '</td><td>' + esc(z.condicion) + '</td></tr>'; }).join('') + '</table></div>';
+    return h + d.avisos.slice(0, 5).map(function (a) { return '<div class="jcu-al medio">' + esc(a) + '</div>'; }).join('');
+  }
+  async function enviarHallazgos() {
+    var k = crucesAct(), x = ctx(), J = window.JAVTEFA_HALLAZGOS; if (!k || !x.S) return;
+    var fn = J && ['sugerir', 'agregarSugerencia', 'addSugerencia', 'agregar'].filter(function (n) { return typeof J[n] === 'function'; })[0];
+    if (!fn && !Array.isArray(J)) return say('window.JAVTEFA_HALLAZGOS no está disponible o no expone un método reconocido. No se envió nada.', true);
+    if (!confirm('¿Enviar ' + k.hall.length + ' sugerencia(s) de ' + x.S.enc.cliente + ' a Hallazgos?')) return;
+    var ok = 0;
+    for (var z of k.hall) {
+      var s = Object.assign({}, z, { id: x.S.encId + '_SRI_' + z.id, origen: 'cumplimiento-sri', encId: x.S.encId, ruc: x.S.ruc, anio: x.S.anio, nia: ['NIA 250', 'NIA 265'], criterio: /^BA-/.test(z.id) ? 'LRTI Art. 103 (bancarización, operaciones superiores a USD 500)' : 'LRTI y su Reglamento; deberes formales (Código Tributario)' });
+      if (fn) await J[fn](s); else if (!J.some(function (q) { return q.id === s.id; })) J.push(s);
+      ok++;
+    }
+    bitac('Auditoría · Sugerencias SRI', ok + ' · ' + x.S.enc.cliente); say(ok + ' sugerencia(s) enviadas.');
+  }
+  window.addEventListener('jv:sri-comprobantes', function () { D = null; leerSRI(); });
 
   /* ===================== PERSISTENCIA ===================== */
   async function cargar() {
@@ -382,7 +613,7 @@
   }
   function alertasH(x, rs) {
     var a = [];
-    if (!x.sri || x.sri.estado !== 'ok') a.push(['medio', 'La carpeta SRI no está leída: los controles automáticos que dependen de ella quedan «Pendientes».']);
+    if (datos() && !datos().disco) a.push(['info', 'Para verificar el manifiesto y los XML en disco pulse «Vincular / Leer carpeta SRI».']);
     var sinV = NORMAS.length - rs.normasOk;
     a.push([sinV ? 'medio' : 'info', sinV ? sinV + ' de ' + NORMAS.length + ' normas sin verificación de vigencia 2026. Las cifras variables (tarifas, umbrales, plazos) deben confirmarse en la fuente oficial antes de concluir.' : 'Todas las normas tienen vigencia 2026 verificada.']);
     if (rs.brechas) a.push(['alto', rs.brechas + ' riesgo(s) activo(s) sin mitigación evidenciada (ver cruce con R01–R08).']);
@@ -461,6 +692,7 @@
       '<div class="jaud-warn">Matriz de cumplimiento Ecuador ' + CFG.anioNorma + ' · ' + NORMAS.length + ' normas · ' + CONTROLES.length + ' controles. Los controles automáticos solo concluyen «Cumple» u «Observación»; el «Incumple» lo determina el auditor. Esta matriz referencia instrumentos normativos: las cifras variables deben confirmarse en la fuente oficial y quedar registradas en cada norma.</div>' +
       '<div class="jaud-kpis">' + kpiH('Cumplimiento', rs.pct + '%') + kpiH('Cumple', rs.cumple) + kpiH('Con observación', rs.observacion) + kpiH('Incumple', rs.incumple) + kpiH('Pendientes', rs.pendiente) + kpiH('Evidencias vigentes', rs.evid) + kpiH('Normas verificadas', rs.normasOk + ' / ' + NORMAS.length) + kpiH('Riesgos activos con brecha', rs.brechas) + '</div>' +
       '<div class="jaud-bar" style="margin:12px 0"><i style="width:' + rs.pct + '%"></i></div>' + alertasH(x, rs) +
+      crucesH() +
       '<h3>Cruce con riesgos R01–R08 (NIA 315)</h3>' + cruceH(x) +
       '<h3>Matriz normativa y de controles</h3><div class="jcu-bar"><select class="jcu-in" data-a="fArea"><option value="">Todas las áreas</option>' + AREAS.map(function (a) { return '<option' + (UI.fArea === a ? ' selected' : '') + '>' + esc(a) + '</option>'; }).join('') + '</select>' +
       '<select class="jcu-in" data-a="fEst"><option value="">Todos los estados</option>' + ESTADOS.map(function (z) { return '<option value="' + z[0] + '"' + (UI.fEst === z[0] ? ' selected' : '') + '>' + z[1] + '</option>'; }).join('') + '</select>' +
@@ -476,7 +708,7 @@
       var b = e.target.closest && e.target.closest('button[data-a]'); if (!b || !body.contains(b)) return;
       var a = b.getAttribute('data-a'), c = b.getAttribute('data-c'), id = b.getAttribute('data-id');
       var run = function (p) { Promise.resolve(p).catch(function (er) { console.error('[Cumplimiento]', er); say('Error: ' + (er && er.message ? er.message : er), true); }); };
-      if (a === 'det') { UI.det = UI.det === c ? null : c; pintar(); }
+      if (a === 'sri') run(vincularSRI()); else if (a === 'hall') run(enviarHallazgos()); else if (a === 'det') { UI.det = UI.det === c ? null : c; pintar(); }
       else if (a === 'addfile') run(agregarArchivos(c)); else if (a === 'addref') run(agregarReferencia(c));
       else if (a === 'verev') run(verificarEv(id)); else if (a === 'dl') descargarEv(id); else if (a === 'anu') run(anularEv(id));
       else if (a === 'freeze') run(congelar()); else if (a === 'csv') exportarCsv(); else if (a === 'versnap') run(verificarSnap(id));
@@ -500,7 +732,7 @@
   }
   function render(body) {
     body.innerHTML = '<div class="sub">Cargando matriz de cumplimiento…</div>';
-    cargar().then(function () { lastSig = firma(); pintar(); notificar(); }).catch(function (e) { console.error('[Cumplimiento]', e); body.innerHTML = '<div class="jaud-warn">No se pudo leer IndexedDB: ' + esc(e && e.message) + '</div>'; });
+    cargar().then(function () { lastSig = firma(); pintar(); notificar(); leerSRI(); }).catch(function (e) { console.error('[Cumplimiento]', e); body.innerHTML = '<div class="jaud-warn">No se pudo leer IndexedDB: ' + esc(e && e.message) + '</div>'; });
   }
   function aplicarDom() {
     var body = document.getElementById('jaud-body'); if (!body) return;
@@ -514,12 +746,12 @@
     var body = document.getElementById('jaud-body'); if (!body || body.getAttribute('data-jcu') !== '1') return;
     var a = document.activeElement; if (a && body.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
     var s = firma(); if (s === lastSig) return; lastSig = s;
-    var x = ctx(); if (x.S && (!CU || CU.encId !== x.S.encId)) render(body); else pintar();
+    var x = ctx(); if (x.S && (!CU || CU.encId !== x.S.encId)) render(body); else { pintar(); if (!datos()) leerSRI(); }
   }
 
   /* ===================== API / INICIO ===================== */
   var api = {
-    version: '1.0', anioNormativo: CFG.anioNorma,
+    version: '1.1', anioNormativo: CFG.anioNorma,
     matriz: function () { return { normas: NORMAS, controles: CONTROLES }; },
     resumen: function () { var x = ctx(); return x.S && CU ? resumen(x) : null; },
     estadoControles: function () { var x = ctx(); var o = {}; CONTROLES.forEach(function (c) { o[c.id] = efectivo(c, x).estado; }); return o; },
@@ -528,7 +760,7 @@
       setTimeout(function () { var b = document.querySelector('#' + CFG.secCliente + ' .jaud-tab[data-tab="3"]'); if (b) b.click(); }, 400);
     },
     congelar: function () { return congelar(); },
-    __t: { stable: stable, sha256: sha256, evalAuto: evalAuto, cobertura: cobertura }
+    __t: { cruces: cruces, mod11: mod11, stable: stable, sha256: sha256, evalAuto: evalAuto, cobertura: cobertura }
   };
   window.JAVTEFA_CUMPLIMIENTO = api;
 
