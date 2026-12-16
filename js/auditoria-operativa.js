@@ -142,26 +142,80 @@
     if (m && !m.sinDatos && m.global > 0) return m;
     return S && S.mat ? S.mat : { sinDatos: true, global: 0, ejecucion: 0, trivialidad: 0 };
   }
-  function getCliente(S) {
-    var c = null;
-    try { if (typeof activeCli !== 'undefined' && activeCli && String(activeCli.ruc) === String(S.ruc)) c = activeCli; } catch (e) {}
-    if (!c && window.activeCli && String(window.activeCli.ruc) === String(S.ruc)) c = window.activeCli;
-    if (!c) {
-      try {
-        var raw = localStorage.getItem('javtefa_erp_v1') || localStorage.getItem('jv_data') || localStorage.getItem('erpData');
-        if (raw) { var d = JSON.parse(raw), list = d.clientes || d.clients || []; c = list.filter(function (x) { return String(x.ruc) === String(S.ruc); })[0] || null; }
-      } catch (e) {}
+  /* Misma lógica de getCli() de auditoria-integral.js, en el mismo orden:
+       0) sin espacio de trabajo visible → no hay cliente;  1) activeCli;  2) window.activeCli;
+       3) almacén del ERP (clientes + activeCliId/clienteActivo, o el RUC de 13 dígitos visible en pantalla);
+       4) último recurso: cliente mínimo armado con el RUC visible en pantalla.
+     Ajustes al esquema real: el ERP identifica al cliente activo con activeCli.ident (ver modulos-10) además de .ruc, y se exige que el
+     cliente coincida con el RUC del encargo (S.ruc) para no auditar datos de otro cliente. El almacén se lee con localStorage: storage.js
+     reemplaza getItem/setItem y responde desde su memoria (ERPStorage), que contiene también lo grande que ya no se espeja en disco. */
+  var KEY_ERP = null;
+  function idCli(c) { return c ? s(c.ruc || c.ident || c.identificacion) : ''; }
+  function clientesDe(d) { return d && typeof d === 'object' ? arr(d.clientes || d.clients) : []; }
+  function leerERP() {
+    var probadas = {}, ks = ['javtefa_erp_v1', 'jv_data', 'erpData'], i, d;
+    if (KEY_ERP) ks.unshift(KEY_ERP);
+    function probar(k) {
+      if (probadas[k]) return null; probadas[k] = 1;
+      var raw = null; try { raw = localStorage.getItem(k); } catch (e) {}
+      if (!raw || typeof raw !== 'string' || raw.charAt(0) !== '{') return null;
+      try { d = JSON.parse(raw); } catch (e) { return null; }
+      if (clientesDe(d).length) { KEY_ERP = k; return d; }
+      return null;
     }
-    return c;
+    for (i = 0; i < ks.length; i++) { d = probar(ks[i]); if (d) return d; }
+    /* Claves reales: storage.js las expone en ERPStorage.keys(); se toma la primera cuyo contenido trae la lista de clientes. */
+    try {
+      if (window.ERPStorage && typeof window.ERPStorage.keys === 'function') {
+        var all = window.ERPStorage.keys();
+        for (i = 0; i < all.length; i++) {
+          if (probadas[all[i]] || /clave|pass|pwd|token|secret|p12|cert|banc|tarjeta|jv_cloud|usuario|users?\b/i.test(all[i])) continue;
+          var raw = null; try { raw = localStorage.getItem(all[i]); } catch (e) {}
+          if (!raw || typeof raw !== 'string' || raw.charAt(0) !== '{' || (raw.indexOf('"clientes"') < 0 && raw.indexOf('"clients"') < 0)) continue;
+          d = probar(all[i]); if (d) return d;
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+  function getCliente(S) {
+    var ruc = S && S.ruc != null ? s(S.ruc) : '', c = null;
+    var ws = document.getElementById('workspace');
+    if (ws && ws.offsetParent === null) return null;
+    try { if (typeof activeCli !== 'undefined' && activeCli && idCli(activeCli) && (!ruc || idCli(activeCli) === ruc)) return activeCli; } catch (e) {}
+    if (window.activeCli && idCli(window.activeCli) && (!ruc || idCli(window.activeCli) === ruc)) return window.activeCli;
+    try {
+      var d = leerERP();
+      if (d) {
+        var list = clientesDe(d), cid = d.activeCliId || d.clienteActivo || localStorage.getItem('activeCliId');
+        if (cid) {
+          c = list.filter(function (x) { return x && (String(x.id) === String(cid) || idCli(x) === String(cid)); })[0];
+          if (c && (!ruc || idCli(c) === ruc)) return c;
+        }
+        if (ruc) { c = list.filter(function (x) { return x && idCli(x) === ruc; })[0]; if (c) return c; }
+        var m = (document.body ? document.body.innerText : '').match(/\b(\d{13})\b/);
+        if (m && list.length) { c = list.filter(function (x) { return x && idCli(x) === m[1]; })[0]; if (c && (!ruc || idCli(c) === ruc)) return c; }
+      }
+    } catch (e) {}
+    var mRuc = (document.body ? document.body.innerText : '').match(/\b(\d{13})\b/);
+    if (mRuc && (!ruc || mRuc[1] === ruc)) {
+      var pill = document.querySelector('header .bg-amber-500, header .bg-yellow-500, [class*="cliente"]');
+      var nom = (pill && pill.textContent.trim()) || 'Cliente ' + mRuc[1];
+      return { id: mRuc[1], ruc: mRuc[1], nombre: nom, razonSocial: nom, contData: {} };
+    }
+    return null;
   }
 
   /* ===================== FUENTES DEL ERP (detección tolerante) ===================== */
+  /* Nombres reales (contData.*) según modulos-02/05/25: ventas, compras, productos (maestro con movimientos[] = kárdex), arqueos, cierresCaja,
+     extractoBancario (depósitos). El catálogo de cuentas es contData.catalogo: NO es inventario. Las fuentes que ningún módulo adjunto define
+     (cobros, cartera, gestiones, bajas, guías, producción) conservan detección tolerante; la cartera se deriva de ventas con «cobrado». */
   var SRC = {
-    arqueos: /arqueo/, cierres: /cierre.*caja|caja.*cierre|^cierres?$/,
-    cobros: /cobro|recaud|abono|recibo.*caja|ingreso.*caja|mov.*caja|caja.*mov|^caja$/, depositos: /deposito|mov.*banc|banc.*mov|extracto/,
+    arqueos: /^arqueos$/, cierres: /^cierrescaja$/,
+    cobros: /cobro|recaud|abono|recibo.*caja|ingreso.*caja|mov.*caja|caja.*mov|^caja$/, depositos: /^extractobancario$/,
     cartera: /cartera|cxc|porcobrar/, gestiones: /gestion.*cobr|cobranza|seguimiento|gestioncxc/,
-    ventas: /^(ventas|sales|facturas|facturasventa|facturasemitidas|comprobantesventa)$/, compras: /^(compras|purchases|facturascompra|facturasrecibidas)$/,
-    inventario: /^(inventarios?|productos?|articulos?|items|existencias|stock|catalogo|inventarioitems)$/, kardex: /kardex|mov.*inv|inv.*mov/,
+    ventas: /^ventas$/, compras: /^compras$/,
+    inventario: /^productos$/, kardex: /kardex/,
     bajas: /baja/, guias: /guia|remision/, produccion: /produccion|ordenes?prod|ordenprod|manufactura/
   };
   var SRC_TXT = { arqueos: 'Arqueos de caja', cierres: 'Cierres de caja', cobros: 'Cobros / movimientos de caja', depositos: 'Depósitos bancarios', cartera: 'Cartera CxC', gestiones: 'Gestiones de cobranza',
@@ -199,14 +253,14 @@
   function nItems(list) {
     return arr(list).map(function (it) {
       var cant = num(first(it, ['cantidad', 'cant', 'qty', 'unidades'])), pu = num(first(it, ['precioUnitario', 'precio', 'pu', 'valorUnitario', 'precioUnit', 'costoUnitario', 'costo'])), dc = num(first(it, ['descuento', 'dcto', 'desc'])), t = first(it, ['precioTotalSinImpuesto', 'subtotal', 'totalLinea', 'valorTotal', 'total', 'importe']);
-      return { cod: s(first(it, ['codigo', 'codigoPrincipal', 'sku', 'codigoInterno', 'productoId', 'idProducto', 'id'])), desc: s(first(it, ['descripcion', 'nombre', 'producto', 'detalle', 'concepto'])), cant: cant, pu: pu, dc: dc, tot: t !== undefined ? num(t) : r2(cant * pu - dc) };
+      return { cod: s(first(it, ['codigo', 'codigoPrincipal', 'cod', 'sku', 'codigoInterno', 'productoId', 'idProducto', 'id'])), desc: s(first(it, ['descripcion', 'nombre', 'nom', 'producto', 'detalle', 'concepto'])), cant: cant, pu: pu, dc: dc, tot: t !== undefined ? num(t) : r2(cant * pu - dc) };
     });
   }
   function esAnul(x) { var e = lc(first(x, ['estado', 'status', 'situacion'])); return x.anulada === true || x.anulado === true || /anulad/.test(e); }
   function nVenta(v, i) {
-    var total = num(first(v, ['total', 'importeTotal', 'valorTotal', 'valor'])), base = num(first(v, ['subtotal', 'baseImponible', 'base', 'subTotalSinImpuestos']));
-    return { id: s(first(v, ['id', 'claveAcceso', 'numero', 'numDoc'])) || ('V' + (i + 1)), numero: s(first(v, ['numero', 'numDoc', 'numeroDocumento', 'secuencial', 'factura'])), clave: s(first(v, ['claveAcceso'])),
-      fecha: fd(first(v, ['fecha', 'fechaEmision'])), cliente: s(first(v, ['cliente', 'nombreCliente', 'razonSocial', 'comprador', 'rucComprador', 'ruc', 'identificacion'])), total: total || base, base: base || total,
+    var total = num(first(v, ['total', 'importeTotal', 'valorTotal', 'valor'])), bb = first(v, ['base', 'subtotal', 'baseImponible', 'subTotalSinImpuestos']), base = bb !== undefined ? num(bb) + (first(v, ['base']) !== undefined ? num(first(v, ['base0'])) : 0) : 0;
+    return { id: s(first(v, ['id', 'claveAcceso', 'num', 'numero', 'numDoc'])) || ('V' + (i + 1)), numero: s(first(v, ['num', 'numero', 'numDoc', 'numeroDocumento', 'secuencial', 'factura'])), clave: s(first(v, ['claveAcceso'])),
+      fecha: fd(first(v, ['fecha', 'fechaEmision'])), cliente: s(first(v, ['cliente', 'nombreCliente', 'razonSocial', 'comprador', 'ident', 'rucComprador', 'ruc', 'identificacion'])), total: total || base, base: base || total,
       usuario: lc(first(v, ['usuario', 'creadoPor', 'emitidoPor', 'elaboradoPor', 'vendedor', 'user', 'cajero', 'registradoPor'])), anulada: esAnul(v), anuladaPor: lc(first(v, ['anuladoPor', 'usuarioAnula', 'anuladaPor', 'userAnula'])),
       items: nItems(first(v, ['items', 'detalles', 'detalle', 'productos', 'lineas', 'conceptos'])) };
   }
@@ -218,44 +272,57 @@
       var dif = first(a, ['diferencia', 'dif', 'descuadre', 'sobranteFaltante', 'faltanteSobrante']);
       return { tipo: tipo, id: s(first(a, ['id', 'numero', 'codigo'])) || (tipo[0] + (i + 1)), fecha: fd(first(a, ['fecha', 'fechaArqueo', 'fechaCierre', 'fechaHora'])), caja: s(first(a, ['caja', 'cajaId', 'nombreCaja', 'puntoVenta'])),
         cajero: lc(first(a, ['cajero', 'responsable', 'usuario', 'creadoPor', 'operador'])), revisor: lc(first(a, K_REV)), campoRev: hasK(a, K_REV),
-        esperado: nn(esp), contado: nn(con), dif: dif !== undefined ? num(dif) : (esp !== undefined && con !== undefined ? r2(num(con) - num(esp)) : null), just: s(first(a, ['justificacion', 'observacion', 'observaciones', 'nota', 'motivo'])) };
+        esperado: nn(esp), contado: nn(con), dif: dif !== undefined ? num(dif) : (esp !== undefined && con !== undefined ? r2(num(con) - num(esp)) : null), just: s(first(a, ['justificacion', 'observacion', 'observaciones', 'nota', 'motivo'])),
+        total: nn(first(a, ['total'])), efectivo: nn(first(a, ['efectivo'])), deposito: nn(first(a, ['deposito'])) };
     };
   }
   function nCobro(c, i) {
     var forma = s(first(c, ['formaPago', 'forma_pago', 'forma', 'metodo', 'medio', 'tipoPago', 'pago'])), dep = first(c, K_DEP);
     return { id: s(first(c, ['id', 'numero', 'codigo'])) || ('C' + (i + 1)), fecha: fd(first(c, ['fecha', 'fechaCobro', 'fechaPago'])), monto: num(first(c, ['monto', 'valor', 'total', 'importe', 'cobrado'])), forma: forma, efectivo: /efectivo|^01$|cash/i.test(forma),
-      ref: fNorm(first(c, ['factura', 'documento', 'numeroFactura', 'facturaId', 'docRef', 'numero'])), usuario: lc(first(c, ['usuario', 'cobradoPor', 'cajero', 'registradoPor', 'creadoPor'])), campoDep: hasK(c, K_DEP), dep: dep !== undefined ? truthy(dep) : null };
+      ref: fNorm(first(c, ['factura', 'documento', 'numeroFactura', 'facturaId', 'docRef', 'ventaId', 'num', 'numero'])), usuario: lc(first(c, ['usuario', 'cobradoPor', 'cajero', 'registradoPor', 'creadoPor'])), campoDep: hasK(c, K_DEP), dep: dep !== undefined ? truthy(dep) : null };
   }
   function nDep(d) {
-    var t = lc(first(d, ['tipo', 'movimiento', 'naturaleza']));
-    return { fecha: fd(first(d, ['fecha', 'fechaDeposito', 'fechaMovimiento'])), monto: num(first(d, ['monto', 'valor', 'total', 'importe', 'credito', 'haber'])), egreso: /retiro|egreso|debito|cheque|pago/.test(t) };
+    var t = lc(first(d, ['tipo', 'movimiento', 'naturaleza'])), cr = first(d, ['credito']), db = first(d, ['debito']);
+    var monto = cr !== undefined ? num(cr) : num(first(d, ['monto', 'valor', 'total', 'importe', 'haber']));
+    return { fecha: fd(first(d, ['fecha', 'fechaDeposito', 'fechaMovimiento'])), monto: monto, egreso: /retiro|egreso|debito|cheque|pago/.test(t) || (cr !== undefined && num(cr) <= 0 && num(db) > 0) || monto < 0 };
   }
   function nCart(x, i) {
     var sd = first(x, ['saldo', 'saldoPendiente', 'pendiente', 'porCobrar', 'saldoActual', 'saldoCxC']), tot = first(x, ['total', 'importeTotal', 'valorTotal', 'valor', 'monto']), est = lc(first(x, ['estado', 'status', 'situacion'])), cob = first(x, ['cobrado', 'pagado', 'abonado', 'totalCobrado']);
     var saldo = sd !== undefined ? num(sd) : (cob !== undefined && tot !== undefined ? r2(num(tot) - num(cob)) : null);
     if (saldo === null && /pagad|cobrad|cancelad/.test(est)) saldo = 0;
     var ges = first(x, ['gestiones', 'seguimientos', 'llamadas', 'historialGestion', 'gestionesCobranza']);
-    return { id: s(first(x, ['id', 'numero'])) || ('R' + (i + 1)), numero: s(first(x, ['numero', 'factura', 'numeroFactura', 'documento', 'numDoc', 'secuencial'])) || s(first(x, ['id'])), cliente: s(first(x, ['cliente', 'nombreCliente', 'razonSocial', 'comprador', 'ruc'])),
+    return { id: s(first(x, ['id', 'numero'])) || ('R' + (i + 1)), numero: s(first(x, ['num', 'numero', 'factura', 'numeroFactura', 'documento', 'numDoc', 'secuencial'])) || s(first(x, ['id'])), cliente: s(first(x, ['cliente', 'nombreCliente', 'razonSocial', 'comprador', 'ident', 'ruc'])),
       fecha: fd(first(x, ['fecha', 'fechaEmision'])), venc: fd(first(x, ['vencimiento', 'fechaVencimiento', 'fechaVenc', 'vence'])), plazo: num(first(x, ['plazo', 'diasPlazo', 'diasCredito'])), saldo: saldo, anulada: esAnul(x),
       ultGest: fd(first(x, ['ultimaGestion', 'fechaUltimaGestion', 'fechaGestion', 'ultimoContacto'])), tieneGest: arr(ges).length > 0 || truthy(first(x, ['gestion', 'gestionada', 'gestionado'])), campoGest: hasK(x, K_GEST) };
   }
-  function nGest(g) { return { ref: fNorm(first(g, ['factura', 'numero', 'documento', 'facturaId', 'docRef', 'idDocumento', 'numeroFactura'])), cliente: lc(first(g, ['cliente', 'nombreCliente', 'razonSocial', 'ruc'])), fecha: fd(first(g, ['fecha', 'fechaGestion'])) }; }
+  function nGest(g) { return { ref: fNorm(first(g, ['factura', 'num', 'numero', 'documento', 'facturaId', 'docRef', 'idDocumento', 'numeroFactura'])), cliente: lc(first(g, ['cliente', 'nombreCliente', 'razonSocial', 'ruc'])), fecha: fd(first(g, ['fecha', 'fechaGestion'])) }; }
   function nInv(p) {
-    return { cod: s(first(p, ['codigo', 'codigoPrincipal', 'sku', 'codigoInterno', 'id'])), desc: s(first(p, ['descripcion', 'nombre', 'producto', 'detalle'])), stock: nn(first(p, ['stock', 'existencia', 'existencias', 'cantidad', 'saldo', 'stockActual'])),
-      costo: num(first(p, ['costo', 'costoPromedio', 'costoUnitario', 'costoUnit', 'costoProm', 'precioCompra', 'costoCompra'])), precio: num(first(p, ['precio', 'precioVenta', 'pvp', 'precioUnitario', 'precio1'])), servicio: /servicio/i.test(s(first(p, ['tipo', 'categoria', 'clase']))) };
+    return { cod: s(first(p, ['cod', 'codigo', 'codigoPrincipal', 'sku', 'codigoInterno', 'id'])), desc: s(first(p, ['nom', 'descripcion', 'nombre', 'producto', 'detalle'])), stock: nn(first(p, ['stock', 'existencia', 'existencias', 'cantidad', 'saldo', 'stockActual'])),
+      costo: num(first(p, ['costo', 'costoPromedio', 'costoUnitario', 'costoUnit', 'costoProm', 'precioCompra', 'costoCompra'])), precio: num(first(p, ['pvp', 'precio', 'precioVenta', 'precioUnitario', 'precio1'])),
+      tipoInv: s(first(p, ['tipoInv'])), inactivo: /inactiv/i.test(s(first(p, ['estado']))), servicio: /servicio/i.test(s(first(p, ['tipoInv', 'tipo', 'categoria', 'clase']))) };
   }
   function nKar(r, i) {
-    var cant = first(r, ['cantidad', 'cant', 'unidades']), ent = first(r, ['entrada', 'cantidadEntrada', 'entradas', 'ingreso']), sal = first(r, ['salida', 'cantidadSalida', 'salidas', 'egreso']);
-    return { i: i, cod: s(first(r, ['codigo', 'codigoProducto', 'sku', 'productoId', 'idProducto', 'item'])), desc: s(first(r, ['descripcion', 'producto', 'nombre', 'detalle'])), fecha: fd(first(r, ['fecha', 'fechaMovimiento'])), tipo: s(first(r, ['tipo', 'tipoMovimiento', 'movimiento', 'concepto', 'operacion'])),
-      cant: nn(cant), ent: ent !== undefined ? num(ent) : null, sal: sal !== undefined ? num(sal) : null, saldoCant: nn(first(r, ['saldo', 'saldoCantidad', 'saldoCant', 'existencia', 'stock', 'cantidadSaldo'])), doc: s(first(r, ['documento', 'doc', 'referencia', 'numeroDoc', 'comprobante'])) };
+    var cant = first(r, ['cant', 'cantidad', 'unidades']), ent = first(r, ['entrada', 'cantidadEntrada', 'entradas', 'ingreso']), sal = first(r, ['salida', 'cantidadSalida', 'salidas', 'egreso']);
+    var tipo = s(first(r, ['tipo', 'tipoMovimiento', 'movimiento', 'concepto', 'operacion'])), tk = strip(tipo);
+    /* Esquema real: la cantidad va siempre positiva y el sentido lo da el prefijo del tipo (entrada_* / salida_*). */
+    if (ent === undefined && sal === undefined && cant !== undefined) { if (/^entrada/.test(tk)) ent = cant; else if (/^salida/.test(tk)) sal = cant; }
+    return { i: i, cod: s(first(r, ['cod', 'codigo', 'codigoProducto', 'sku', 'productoId', 'idProducto', 'item'])), desc: s(first(r, ['nom', 'descripcion', 'producto', 'nombre', 'detalle'])), fecha: fd(first(r, ['fecha', 'fechaMovimiento'])), tipo: tipo,
+      cant: nn(cant), ent: ent !== undefined ? num(ent) : null, sal: sal !== undefined ? num(sal) : null, saldoCant: nn(first(r, ['despues', 'saldo', 'saldoCantidad', 'saldoCant', 'existencia', 'stock', 'cantidadSaldo'])),
+      doc: s(first(r, ['documento', 'doc', 'referencia', 'numeroDoc', 'comprobante', 'compraId', 'motivo'])) };
+  }
+  /* El ERP no tiene colección de kárdex: cada producto guarda sus movimientos en productos[].movimientos. Se aplana agregando cod y nom del producto. */
+  function derivarKardex(prods) {
+    var out = [];
+    arr(prods).forEach(function (p) { if (!p) return; arr(p.movimientos).forEach(function (m) { if (m && typeof m === 'object') out.push(Object.assign({ cod: p.cod, nom: p.nom }, m)); }); });
+    return out;
   }
   function nBaja(b, i) {
-    return { id: s(first(b, ['id', 'numero', 'codigo'])) || ('B' + (i + 1)), cod: s(first(b, ['codigo', 'codigoProducto', 'sku', 'productoId', 'idProducto'])), desc: s(first(b, ['descripcion', 'producto', 'nombre', 'detalle'])), fecha: fd(first(b, ['fecha', 'fechaBaja'])),
+    return { id: s(first(b, ['id', 'numero', 'codigo'])) || ('B' + (i + 1)), cod: s(first(b, ['cod', 'codigo', 'codigoProducto', 'sku', 'productoId', 'idProducto'])), desc: s(first(b, ['nom', 'descripcion', 'producto', 'nombre', 'detalle'])), fecha: fd(first(b, ['fecha', 'fechaBaja'])),
       cant: num(first(b, ['cantidad', 'cant', 'unidades'])), cu: num(first(b, ['costoUnitario', 'costo', 'costoUnit'])), valor: nn(first(b, ['valor', 'total', 'costoTotal', 'importe', 'monto'])), motivo: s(first(b, ['motivo', 'causa', 'razon', 'concepto'])),
       respaldo: s(first(b, K_RESP)), autoriza: s(first(b, K_AUT)), campoResp: hasK(b, K_RESP), campoAut: hasK(b, K_AUT), anulada: esAnul(b) };
   }
   function nGuia(g, i) {
-    return { id: s(first(g, ['id', 'numero', 'secuencial'])) || ('G' + (i + 1)), numero: s(first(g, ['numero', 'secuencial', 'numDoc', 'id'])) || ('G' + (i + 1)), fecha: fd(first(g, ['fecha', 'fechaEmision', 'fechaInicioTraslado'])), dest: s(first(g, ['destinatario', 'cliente', 'razonSocialDestinatario', 'nombreDestinatario'])),
+    return { id: s(first(g, ['id', 'numero', 'secuencial'])) || ('G' + (i + 1)), numero: s(first(g, ['num', 'numero', 'secuencial', 'numDoc', 'id'])) || ('G' + (i + 1)), fecha: fd(first(g, ['fecha', 'fechaEmision', 'fechaInicioTraslado'])), dest: s(first(g, ['destinatario', 'cliente', 'razonSocialDestinatario', 'nombreDestinatario'])),
       facRaw: s(first(g, ['factura', 'facturaNumero', 'numeroFactura', 'numFactura', 'numDocSustento', 'docSustento', 'documentoSustento', 'facturaId', 'idFactura', 'comprobanteVenta', 'ventaId', 'ventaNumero', 'referencia'])),
       facK: fNorm(first(g, ['factura', 'facturaNumero', 'numeroFactura', 'numFactura', 'numDocSustento', 'docSustento', 'documentoSustento', 'facturaId', 'idFactura', 'comprobanteVenta', 'ventaId', 'ventaNumero', 'referencia'])),
       valor: nn(first(g, ['valor', 'total', 'importe'])), items: nItems(first(g, ['items', 'detalles', 'detalle', 'productos', 'lineas'])), anulada: esAnul(g) };
@@ -265,7 +332,7 @@
     var cr = first(o, ['consumoReal', 'insumoReal', 'materialReal', 'cantidadConsumida']), ct = first(o, ['consumoTeorico', 'consumoEstandar', 'insumoTeorico', 'materialTeorico', 'consumoStd']), ep = first(o, ['mermaEstandar', 'mermaStd', 'mermaPermitida', 'mermaEsperada', 'mermaPctEstandar']);
     var pct = null;
     if (mp !== undefined) pct = num(mp); else if (mq !== undefined && cant > 0) pct = num(mq) / (cant + num(mq)) * 100; else if (cr !== undefined && ct !== undefined && num(ct) > 0) pct = (num(cr) - num(ct)) / num(ct) * 100;
-    return { id: s(first(o, ['id', 'numero', 'codigo', 'orden'])) || ('OP' + (i + 1)), fecha: fd(first(o, ['fecha', 'fechaInicio', 'fechaProduccion', 'fechaFin', 'fechaCierre'])), cod: s(first(o, ['codigo', 'codigoProducto', 'productoId', 'idProducto', 'sku'])), desc: s(first(o, ['producto', 'descripcion', 'nombre', 'nombreProducto'])),
+    return { id: s(first(o, ['id', 'numero', 'codigo', 'orden'])) || ('OP' + (i + 1)), fecha: fd(first(o, ['fecha', 'fechaInicio', 'fechaProduccion', 'fechaFin', 'fechaCierre'])), cod: s(first(o, ['cod', 'codigo', 'codigoProducto', 'productoId', 'idProducto', 'sku'])), desc: s(first(o, ['nom', 'producto', 'descripcion', 'nombre', 'nombreProducto'])),
       cant: cant, costo: num(first(o, ['costoTotal', 'costoProduccion', 'total', 'costo'])), merma: pct, mermaStd: ep !== undefined ? num(ep) : null, anulada: esAnul(o) };
   }
 
@@ -279,6 +346,7 @@
       if (!got) got = buscarEn([['contData', cli.contData], ['cliente', cli]], SRC[n]);
       raw[n] = got ? got.list : []; D.meta[n] = { path: got ? got.path : '', n: raw[n].length };
     }
+    if (!raw.kardex.length && raw.inventario.length) { raw.kardex = derivarKardex(raw.inventario); if (raw.kardex.length) D.meta.kardex = { path: D.meta.inventario.path + '[].movimientos (kárdex derivado del maestro)', n: raw.kardex.length }; }
     D.ventas = raw.ventas.map(nVenta); D.compras = raw.compras.map(nCompra);
     D.arqueos = raw.arqueos.map(nArq('Arqueo')); D.cierres = raw.cierres.map(nArq('Cierre'));
     D.cobros = raw.cobros.map(nCobro); D.depositos = raw.depositos.map(nDep).filter(function (d) { return !d.egreso && d.monto > 0; });
@@ -674,6 +742,10 @@
   function sigFuentes(cli, S) {
     return S.encId + '|' + Object.keys(SRC).map(function (n) {
       var l = (PROV[n] ? null : (MAPA[n] && listaDe(ruta(cli, MAPA[n])))) || (PROV[n] ? null : (buscarEn([['contData', cli.contData], ['cliente', cli]], SRC[n]) || {}).list);
+      if (n === 'kardex' && !(l && l.length)) {
+        var pr = (PROV.inventario ? null : (MAPA.inventario && listaDe(ruta(cli, MAPA.inventario)))) || (PROV.inventario ? null : (buscarEn([['contData', cli.contData], ['cliente', cli]], SRC.inventario) || {}).list);
+        l = pr ? derivarKardex(pr) : null;
+      }
       return n + ':' + (l ? l.length : 0);
     }).join('|');
   }
@@ -836,7 +908,7 @@
     var m = RES.D.meta;
     return '<details class="jop-det"' + (UI.fuentesOpen ? ' open' : '') + '><summary>Fuentes de datos del ERP detectadas (' + Object.keys(m).filter(function (k) { return m[k].n; }).length + ' de ' + Object.keys(m).length + ')</summary>' +
       tabla(['Fuente', 'Ubicación detectada', 'Registros'], Object.keys(SRC_TXT).map(function (k) { return [SRC_TXT[k], m[k].n ? m[k].path : 'No encontrada', m[k].n]; })) +
-      '<div class="sub">Si una fuente existe con otro nombre, indique su ruta desde la consola: <code>JAVTEFA_OPERATIVA.mapear({kardex:\'contData.inventario.movimientos\'})</code>, o registre una función lectora con <code>JAVTEFA_OPERATIVA.fuente(\'kardex\', function(cli){ return [...]; })</code> (puede devolver una Promesa). Las pruebas cuya fuente no se encuentra se muestran como «Sin datos»: no equivalen a «sin anomalías».</div></details>';
+      '<div class="sub">Si una fuente existe con otro nombre, indique su ruta desde la consola: <code>JAVTEFA_OPERATIVA.mapear({bajas:\'contData.su_coleccion\'})</code>, o registre una función lectora con <code>JAVTEFA_OPERATIVA.fuente(\'kardex\', function(cli){ return [...]; })</code> (puede devolver una Promesa). Las pruebas cuya fuente no se encuentra se muestran como «Sin datos»: no equivalen a «sin anomalías».</div></details>';
   }
   function paramsHtml() {
     var p = ST.params;
