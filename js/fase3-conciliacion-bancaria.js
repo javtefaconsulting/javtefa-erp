@@ -55,25 +55,30 @@
   }
 
   /* ===================== CLIENTE ACTIVO (aislamiento por RUC) ===================== */
+  function rucDe(c) { return c && typeof c === 'object' ? String(c.ruc || c.RUC || c.identificacion || c.cedula || '').trim() : (typeof c === 'string' && /^\d{10,13}$/.test(c.trim()) ? c.trim() : ''); }
   function getCli() {
     var ws = document.getElementById('workspace');
     if (ws && ws.offsetParent === null) return null;
-    try { if (typeof activeCli !== 'undefined' && activeCli && activeCli.ruc) return activeCli; } catch (e) {}
-    if (window.activeCli && window.activeCli.ruc) return window.activeCli;
-    var r = activeRuc(); return r ? findCli(r) : null;   // respaldo: resolver el cliente por RUC en las listas del ERP
+    var c = null, r = '';
+    try { if (typeof activeCli !== 'undefined' && activeCli) c = activeCli; } catch (e) {}   // variable léxica global (let activeCli)
+    if (!c && window.activeCli) c = window.activeCli;
+    if (c && typeof c === 'object') r = rucDe(c) || activeRuc() || '';
+    else { r = rucDe(c) || activeRuc() || ''; c = r ? findCli(r) : null; }
+    if (!c || !r) return null;
+    if (!c.ruc) { try { Object.defineProperty(c, 'ruc', { value: r, writable: true, configurable: true, enumerable: false }); } catch (e) {} }
+    return c;
   }
   function findCli(r) {
     var found = null;
-    function scan(l) { if (found || !Array.isArray(l)) return; l.forEach(function (c) { if (!found && c && typeof c === 'object' && String(c.ruc || c.identificacion || '').trim() === r) found = c; }); }
+    function scan(l) { if (found || !Array.isArray(l)) return; l.forEach(function (c) { if (!found && c && typeof c === 'object' && rucDe(c) === r) found = c; }); }
     function deep(o, d) { if (found || !o || typeof o !== 'object' || d > 2) return; if (Array.isArray(o)) { scan(o); return; } Object.keys(o).forEach(function (k) { try { deep(o[k], d + 1); } catch (e) {} }); }
     try { if (typeof clientes !== 'undefined') scan(clientes); } catch (e) {}
     ['clientes', 'D', 'DB', 'db', 'erp', 'ERP', 'APP', 'data'].forEach(function (g) { try { deep(window[g], 0); } catch (e) {} });
-    if (found && !found.ruc) found.ruc = found.identificacion;
     return found;
   }
   function activeRuc() {   // idéntico al Tablero Despacho
-    try { if (typeof activeCli !== 'undefined' && activeCli && activeCli.ruc) return String(activeCli.ruc).trim(); } catch (e) {}
-    if (window.activeCli && window.activeCli.ruc) return String(window.activeCli.ruc).trim();
+    try { if (typeof activeCli !== 'undefined' && activeCli && rucDe(activeCli)) return rucDe(activeCli); } catch (e) {}
+    if (window.activeCli && rucDe(window.activeCli)) return rucDe(window.activeCli);
     var h = document.getElementById('hdrCli'), m = h && (h.textContent || '').match(/\b(\d{10,13})\b/);
     if (m) return m[1];
     var b = document.body ? document.body.innerText.match(/\b(\d{13})\b/) : null;
