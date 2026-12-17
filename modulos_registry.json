@@ -13,7 +13,12 @@
     { "id": "tributario", "nombre": "SRI y Tributación", "agente": 6, "acceso_cliente": false, "lee_parametros": "parametros_sri.json" },
     { "id": "cumplimiento", "nombre": "Cumplimiento Normativo y Legalización", "agente": 7, "acceso_cliente": false },
     { "id": "firmas", "nombre": "Firmas Electrónicas y Bóveda", "agente": 8, "acceso_cliente": false, "cifrado": "AES-GCM-256" },
-    { "id": "auditoria", "nombre": "Control de Auditoría y Bitácora 7 Años", "agente": 9, "acceso_cliente": false, "inmutable": true }
+    { "id": "auditoria", "nombre": "Control de Auditoría y Bitácora 7 Años", "agente": 9, "acceso_cliente": false, "inmutable": true },
+    { "id": "conector_sri", "nombre": "Receptor Conector SRI (postMessage)", "agente": 1, "acceso_cliente": true, "archivo": "js/conector-sri-bridge.js", "canal": "JAVTEFA_CONECTOR_SRI", "reutiliza": ["importarXmlFacturasRecibidas", "previsualizarXmlVentasSRI"] },
+    { "id": "auditoria_integral", "nombre": "Auditoría Integral NIA + SRI Ecuador 2026", "agente": 9, "acceso_cliente": false, "archivo": "js/auditoria-integral.js", "parametros": "parametros_auditoria.json", "secciones": ["sec-cAuditoria", "sec-dAuditoria"], "db": "javtefa_auditoria", "aislamiento": "activeCli.ruc" },
+    { "id": "auditoria_complementos", "nombre": "Cédulas, Operativa, Cumplimiento, TI-ISO, Hallazgos, Informe y PDF", "agente": 9, "acceso_cliente": false, "archivos": ["js/auditoria-cedulas.js", "js/auditoria-operativa.js", "js/auditoria-cumplimiento.js", "js/auditoria-ti-iso.js", "js/auditoria-hallazgos.js", "js/auditoria-informe.js", "js/auditoria-pdf.js"] },
+    { "id": "seguridad_lopdp", "nombre": "LOPDP y Cierre de Sesión", "agente": 8, "acceso_cliente": true, "archivo": "js/seguridad-lopdp-sesion.js" },
+    { "id": "fase3_gerencial", "nombre": "BI Fiscal, Tablero Despacho y Conciliación Bancaria", "agente": 5, "acceso_cliente": false, "archivos": ["js/fase3-bi-fiscal.js", "js/fase3-tablero-despacho.js", "js/fase3-conciliacion-bancaria.js"] }
   ],
   "extensibilidad_futura": {
     "permite_nuevos_modulos": true,
