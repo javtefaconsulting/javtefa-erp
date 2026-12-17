@@ -1,14 +1,33 @@
 /* js/archivador-sri-v2.js · Doble flujo para comprobantes de JAVTEFA Conector SRI:
    (1) INGRESO al ERP: registro interno por cliente (IndexedDB 'reg:<ident>' + evento 'jv:sri-comprobantes' + hook opcional) para registros y auditoría; funciona aunque la carpeta de disco no esté autorizada.
-   (2) ARCHIVO 7 años en DECLARACIONES SRI con el árbol del estudio: <Carpeta cliente>\<Año>\<facturas emitidas | facturas recibidas>\<mes en minúsculas>\<xml | txt | ride>
-       (facturas 01, liquidaciones 03, NC 04, ND 05, guías 06, retenciones 07; el tipo va en el nombre del archivo: FAC_, NC_, RET_…; si el cliente ya tiene una rama propia del tipo, p. ej. «notas de credito emitidas», se respeta; códigos desconocidos → PENDIENTES_CLASIFICAR).
+   (2) ARCHIVO 7 años en DECLARACIONES SRI: <Carpeta cliente>\<Año>\<rama por tipo y dirección>\<mes en minúsculas>\<xml | ride | txt>, con MANIFIESTO_INTEGRIDAD.json en cada mes.
+       01 facturas emitidas|recibidas · 03 liquidacion de compras emitidas · 04 notas de credito emitidas|recibidas · 05 notas de debito emitidas|recibidas
+       06 guias de remision emitidas|recibidas · 07 comprobantes de retencion emitidos|recibidos. Emitido si el RUC emisor es el del cliente; recibido si el cliente es el receptor.
+       Lo ya archivado con la estructura anterior se queda donde está (no se mueve ni se duplica). Códigos desconocidos y liquidaciones recibidas → PENDIENTES_CLASIFICAR.
    Carpeta del cliente: maestro del ERP por RUC → coincidencia inteligente con subcarpetas reales → carpeta nueva solo si no hay ninguna.
    Si al llegar un lote la carpeta raíz no está vinculada o autorizada, se muestra un aviso con botón para elegirla; el lote queda en cola (IndexedDB) y se archiva al instante. Solo agrega: nunca borra ni reemplaza comprobantes. */
 (function () {
   'use strict';
   var MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   var MAPA = 'jv_carpetas_sri', MAN = 'MANIFIESTO_INTEGRIDAD.json', pend = [], vistos = {}, ocupado = false, espera = 0, firma = '', aviso = null, campo = null, info = { ajenos: [], sinCarpeta: false, sinPermiso: false };
-    var TIPOS = { '01': ['Factura', 'FAC', 'facturas', '01_Facturas'], '03': ['Liquidación de compra', 'LC', 'liquidaciones de compra', '03_Liquidaciones_Compra'], '04': ['Nota de crédito', 'NC', 'notas de credito', '04_Notas_Credito'], '05': ['Nota de débito', 'ND', 'notas de debito', '05_Notas_Debito'], '06': ['Guía de remisión', 'GR', 'guias de remision', '06_Guias_Remision'], '07': ['Retención', 'RET', 'retenciones', '07_Retenciones'] };
+  var TIPOS = { '01': ['Factura', 'FAC'], '03': ['Liquidación de compra', 'LC'], '04': ['Nota de crédito', 'NC'], '05': ['Nota de débito', 'ND'], '06': ['Guía de remisión', 'GR'], '07': ['Retención', 'RET'] };
+  /* Carpetas del año por codDoc y dirección */
+  var RAMAS = {
+    '01': { emitidas: 'facturas emitidas', recibidas: 'facturas recibidas' },
+    '03': { emitidas: 'liquidacion de compras emitidas' },
+    '04': { emitidas: 'notas de credito emitidas', recibidas: 'notas de credito recibidas' },
+    '05': { emitidas: 'notas de debito emitidas', recibidas: 'notas de debito recibidas' },
+    '06': { emitidas: 'guias de remision emitidas', recibidas: 'guias de remision recibidas' },
+    '07': { emitidas: 'comprobantes de retencion emitidos', recibidas: 'comprobantes de retencion recibidos' }
+  };
+  /* Carpetas que usaron versiones anteriores: solo se consultan, para no duplicar lo ya archivado */
+  function ramasAnteriores(tp, rol) {
+    if (tp === '01') return [];
+    var l = ['facturas ' + rol];
+    if (tp === '03') l.push('liquidaciones de compra ' + rol);
+    if (tp === '07') l.push('retenciones ' + rol, 'retenciones ' + rol.replace(/as$/, 'os'));
+    return l;
+  }
   var CAB = ['RUC_EMISOR', 'RAZON_SOCIAL_EMISOR', 'TIPO_COMPROBANTE', 'SERIE_COMPROBANTE', 'CLAVE_ACCESO', 'FECHA_AUTORIZACION', 'FECHA_EMISION', 'IDENTIFICACION_RECEPTOR', 'VALOR_SIN_IMPUESTOS', 'IVA', 'IMPORTE_TOTAL', 'NUMERO_DOCUMENTO_MODIFICADO'], ingeridos = {};
   function dig(s) { return String(s || '').replace(/\D/g, ''); }
   function fila2txt(f) { return f.map(function (v) { return String(v).replace(/[\t\r\n]+/g, ' '); }).join('\t'); }
@@ -108,8 +127,11 @@
       return { pend: true, clave: k, tp: tp, base: limpio('COD' + tp + '_' + k) };
     }
     var C = { '03': ['identificacionProveedor', 'razonSocialProveedor'], '06': ['identificacionDestinatario', 'razonSocialDestinatario'], '07': ['identificacionSujetoRetenido', 'razonSocialSujetoRetenido'] }[tp] || ['identificacionComprador', 'razonSocialComprador'], comp = val(f, C[0]);
-    var dir = yo.length === 10 && ruc.slice(0, 10) === yo ? T[2] + ' emitidas' : yo.length === 10 && comp.slice(0, 10) === yo ? T[2] + ' recibidas' : null;
-    if (!dir) return { err: 'pertenece a otro RUC' };
+    /* La guía puede traer varios destinatarios: basta que el cliente sea uno de ellos */
+    var receptores = tp === '06' ? Array.from(f.getElementsByTagName(C[0])).map(function (n) { return n.textContent.trim(); }) : [comp];
+    var mio = function (v) { return yo.length === 10 && v.slice(0, 10) === yo; };
+    var rol = mio(ruc) ? 'emitidas' : receptores.some(mio) ? 'recibidas' : null;
+    if (!rol) return { err: 'pertenece a otro RUC' }; /* ni emisor ni receptor: nunca se archiva en este cliente */
     var iva = tp === '07' ? 0 : Array.from(f.getElementsByTagName(tp === '05' ? 'impuesto' : 'totalImpuesto')).filter(function (t) { return val(t, 'codigo') === '2'; })
       .reduce(function (s, t) { return s + Number(val(t, 'valor') || 0); }, 0);
     var serie = [val(f, 'estab'), val(f, 'ptoEmi'), val(f, 'secuencial')].join('-'), iso = fe[2] + '-' + fe[1] + '-' + fe[0];
@@ -120,8 +142,7 @@
     });
     var total = tp === '07' ? Array.from(f.getElementsByTagName('impuesto')).reduce(function (s, t) { return s + Number(val(t, 'valorRetenido') || 0); }, 0).toFixed(2)
       : tp === '06' ? '0.00' : val(f, { '04': 'valorModificacion', '05': 'valorTotal' }[tp] || 'importeTotal');
-    var rol = /emitidas$/.test(dir) ? 'emitidas' : 'recibidas';
-    return { clave: k, tp: tp, iso: iso, rol: rol, anio: fe[2], mes: MES[fe[1] - 1], dir: dir,
+    return { clave: k, tp: tp, iso: iso, rol: rol, anio: fe[2], mes: MES[fe[1] - 1],
       base: limpio(T[1] + '_' + iso + '_' + serie + '_' + k), det: det,
       fila: [ruc, val(f, 'razonSocial'), T[0], serie, k, fAut, fe.join('/'), comp, val(f, 'totalSinImpuestos') || '0.00', iva.toFixed(2), total, val(f, 'numDocModificado')],
       comprador: val(f, C[1]) };
@@ -147,6 +168,20 @@
     return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', b))).map(function (x) { return x.toString(16).padStart(2, '0'); }).join('');
   }
   function sub(dir, n) { return dir.getDirectoryHandle(n, { create: true }); }
+
+  /* ¿La clave ya está archivada en una carpeta de la estructura anterior? (mismo año y mes). Solo lee: no crea nada. */
+  async function ramaPrevia(base, x) {
+    for (var n of ramasAnteriores(x.tp, x.rol)) {
+      try {
+        var d = base;
+        for (var p of [x.anio, n, x.mes]) d = await d.getDirectoryHandle(p);
+        var m = await archivo(d, MAN);
+        if (m && (JSON.parse(new TextDecoder().decode(m)).comprobantes || {})[x.clave]) return n;
+        for await (var q of (await d.getDirectoryHandle('xml')).keys()) if (q.indexOf(x.clave) >= 0 && /\.xml$/i.test(q)) return n;
+      } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+    }
+    return null;
+  }
 
   /* Códigos de comprobante no reconocidos: se guardan aparte (XML, RIDE y TXT) y el lote continúa */
   async function pendientes(base, lista, r) {
@@ -182,15 +217,14 @@
       validos.push(x);
     });
     if (!validos.length && !aparte.length) return r;
-    var base = await carpetaCliente(raiz, c, r), ramas = {};
-    /* Rama: facturas emitidas | facturas recibidas. Otros tipos van a la misma rama, salvo que el año ya tenga una rama propia (p. ej. «notas de credito emitidas») */
+    var base = await carpetaCliente(raiz, c, r);
     for (var x0 of validos) {
-      var kr = x0.anio + '|' + x0.tp + '|' + x0.rol;
-      if (!(kr in ramas)) {
-        ramas[kr] = 'facturas ' + x0.rol;
-        if (x0.tp !== '01') try { var da = await base.getDirectoryHandle(x0.anio), pr = TIPOS[x0.tp][2] + ' ' + x0.rol; await da.getDirectoryHandle(pr); ramas[kr] = pr; } catch (e) {}
+      var rama = (await ramaPrevia(base, x0)) || RAMAS[x0.tp][x0.rol];
+      if (!rama) { /* liquidación de compra recibida: no tiene carpeta propia */
+        r.avisos.push('Liquidación de compra recibida (sin carpeta definida): va a PENDIENTES_CLASIFICAR: ' + x0.clave);
+        aparte.push(x0); continue;
       }
-      x0.ruta = [x0.anio, ramas[kr], x0.mes];
+      x0.ruta = [x0.anio, rama, x0.mes];
       (grupos[x0.ruta.join('/')] = grupos[x0.ruta.join('/')] || []).push(x0);
     }
     for (var g in grupos) {
@@ -224,7 +258,7 @@
         if (x.pdf) { if (!(await archivo(dr, pn))) { await grabar(dr, pn, x.pdf); r.pdfs++; } } /* RIDE oficial (PDF) del SRI */
         else if (!(await archivo(dr, rn))) await grabar(dr, rn, ride(x));                        /* sin PDF: representación generada desde el XML */
         if (!(await archivo(dt, tn))) { await grabar(dt, tn, CAB.join('\t') + '\r\n' + (x.linea || fila2txt(x.fila))); r.txts++; } /* TXT propio de cada comprobante */
-        if (!reg) { reg = man.comprobantes[x.clave] = { archivo: igual || cand[0] || nom, sha256: igual || !cand.length ? h : hs[cand[0]], archivado: new Date().toISOString() }; cambio = true; }
+        if (!reg) { reg = man.comprobantes[x.clave] = { archivo: igual || cand[0] || nom, sha256: igual || !cand.length ? h : hs[cand[0]], archivado: new Date().toISOString(), codDoc: x.tp, direccion: x.rol }; cambio = true; }
         if (!igual && cand.length) { (reg.versiones = reg.versiones || []).push({ archivo: nom, sha256: h, archivado: new Date().toISOString() }); cambio = true; }
         if (cambio) await grabar(d, MAN, JSON.stringify(man, null, 2));
       }
