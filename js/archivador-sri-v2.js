@@ -5,7 +5,9 @@
        06 guias de remision emitidas|recibidas · 07 comprobantes de retencion emitidos|recibidos. Emitido si el RUC emisor es el del cliente; recibido si el cliente es el receptor.
        Lo ya archivado con la estructura anterior se queda donde está (no se mueve ni se duplica). Códigos desconocidos y liquidaciones recibidas → PENDIENTES_CLASIFICAR.
    Carpeta del cliente: maestro del ERP por RUC → coincidencia inteligente con subcarpetas reales → carpeta nueva solo si no hay ninguna.
-   Si al llegar un lote la carpeta raíz no está vinculada o autorizada, se muestra un aviso con botón para elegirla; el lote queda en cola (IndexedDB) y se archiva al instante. Solo agrega: nunca borra ni reemplaza comprobantes. */
+   Si al llegar un lote la carpeta raíz no está vinculada o autorizada, se muestra un aviso con botón para elegirla; el lote queda en cola (IndexedDB) y se archiva al instante. Solo agrega: nunca borra ni reemplaza comprobantes.
+   Recepción: escucha 'XML_LOTE' en fase de captura (no la corta el stopImmediatePropagation de comprobantes-sri-completos.js) y expone window.JV_SRI_ARCHIVADOR.recibirLote(lote) para importaciones manuales; lotes dejados en window.__JV_SRI_LOTES se recogen solos.
+   Respaldo: cada XML 03-07 (y su RIDE PDF) del cliente se conserva en IndexedDB ('fuente:<ident>'); el botón «Archivar en DECLARACIONES SRI» los archiva retroactivamente junto con los XML que elija el usuario. */
 (function () {
   'use strict';
   var MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -31,7 +33,10 @@
   var CAB = ['RUC_EMISOR', 'RAZON_SOCIAL_EMISOR', 'TIPO_COMPROBANTE', 'SERIE_COMPROBANTE', 'CLAVE_ACCESO', 'FECHA_AUTORIZACION', 'FECHA_EMISION', 'IDENTIFICACION_RECEPTOR', 'VALOR_SIN_IMPUESTOS', 'IVA', 'IMPORTE_TOTAL', 'NUMERO_DOCUMENTO_MODIFICADO'], ingeridos = {};
   function dig(s) { return String(s || '').replace(/\D/g, ''); }
   function fila2txt(f) { return f.map(function (v) { return String(v).replace(/[\t\r\n]+/g, ' '); }).join('\t'); }
-  function cli() { return (typeof activeCli !== 'undefined' && activeCli) || null; }
+  function cli() {
+    var c = (typeof window.getCli === 'function' && window.getCli()) || (typeof activeCli !== 'undefined' && activeCli) || null;
+    return c && !c.ident && c.ruc ? Object.assign({}, c, { ident: c.ruc }) : c;
+  }
   function say(m, er) { try { toast(esc(m), er); } catch (e) { console.log(m); } }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function limpio(s) { return String(s || '').replace(/[<>:"\/\\|?*\x00-\x1f]/g, ' ').replace(/[. ]+$/, '').trim(); }
@@ -267,6 +272,27 @@
     return r;
   }
 
+  /* Respaldo de XML 03-07 por cliente: permite archivar retroactivamente si la carpeta se vincula después */
+  async function respaldar(c, lista) {
+    var id = dig(c.ident), nuevos = {}, hay = false;
+    lista.forEach(function (it) {
+      var b = bytesDe(it), x = leer(b, c);
+      if (x.err || x.pend || ['03', '04', '05', '06', '07'].indexOf(x.tp) < 0) return;
+      nuevos[x.clave] = { b: b, pdf: it.pdf || null }; hay = true;
+    });
+    if (!hay) return;
+    var prev = (await kv('fuente:' + id)) || {}, cambio = false;
+    Object.keys(nuevos).forEach(function (k) { if (!prev[k] || (!prev[k].pdf && nuevos[k].pdf)) { prev[k] = nuevos[k]; cambio = true; } });
+    if (cambio) await kv('fuente:' + id, prev);
+  }
+  async function fuentes(c) { /* XML 03-07 guardados + cuántos registros del ERP no tienen XML de origen */
+    var m = (await kv('fuente:' + dig(c.ident))) || {}, reg = (c.contData && c.contData.compSRI) || [];
+    return {
+      lista: Object.keys(m).map(function (k) { return { b: m[k].b, pdf: m[k].pdf || null, linea: '', cab: '' }; }),
+      faltan: reg.filter(function (x) { return x && x.clave && !m[x.clave]; }).length
+    };
+  }
+
   /* FLUJO 1 · Ingreso al ERP: registro interno por cliente para registros automáticos y auditoría. Idempotente por clave de acceso. */
   function registro(c, x) {
     var v = x.fila;
@@ -275,6 +301,7 @@
       cliente: dig(c.ident), ingresado: new Date().toISOString() };
   }
   async function ingresar(c, lista) {
+    try { await respaldar(c, lista); } catch (e) { say('No se pudo respaldar el XML de origen: ' + e.message, true); }
     var id = dig(c.ident), nuevos = [], rec = {};
     lista.forEach(function (it) {
       var x = leer(bytesDe(it), c);
@@ -368,29 +395,49 @@
         return;
       }
       var i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = '.xml';
-      i.onchange = async function () {
-        var l = await Promise.all(Array.from(i.files).map(async function (f) { return new Uint8Array(await f.arrayBuffer()); }));
+      var correr = async function (sel) { /* XML elegidos + todos los 03-07 guardados en comprobantes-sri-completos */
+        var f = await fuentes(c), l = f.lista.concat(sel);
+        if (!l.length) return say('No hay comprobantes para archivar: elija XML o impórtelos en N/C, N/D, Guías y Retenciones.', true);
+        if (f.lista.length) say('Incluyendo ' + f.lista.length + ' comprobante(s) 03-07 ya guardados en el ERP.');
+        if (f.faltan) say(f.faltan + ' registro(s) 03-07 del ERP no tienen XML de origen (importados antes de esta versión): vuelva a cargar esos XML una vez para archivarlos.', true);
         ejecutar(h, c, l);
       };
+      i.onchange = async function () {
+        var l = await Promise.all(Array.from(i.files).map(async function (f) { return new Uint8Array(await f.arrayBuffer()); }));
+        correr(l);
+      };
+      i.addEventListener('cancel', function () { correr([]); }); /* sin elegir archivos: archiva igual los ya guardados */
       i.click();
     } catch (e) { if (e.name !== 'AbortError') say(e.message, true); }
   }
 
-  window.addEventListener('message', function (e) {
-    var d = e.data;
-    if (e.source !== window || !d || d.source !== 'JAVTEFA_CONECTOR_SRI' || d.type !== 'XML_LOTE' || !d.lote || vistos[d.lote.id]) return;
-    vistos[d.lote.id] = 1;
+  /* Recepción de un lote { id, cab, items:[{ xml, pdf, linea }] }: del conector (postMessage) o de importaciones manuales */
+  function recibirLote(lote) {
+    if (!lote || !Array.isArray(lote.items)) return;
+    var lid = lote.id == null ? 'auto-' + Date.now() + '-' + Math.random().toString(36).slice(2) : lote.id;
+    if (vistos[lid]) return;
+    vistos[lid] = 1;
     Promise.all([listo, idb().catch(function () { return null; })]).then(async function (r) {
-      var h = r[1];
-      var cab = typeof d.lote.cab === 'string' ? d.lote.cab : '';
-      pend.push((d.lote.items || []).filter(function (i) { return i && typeof i.xml === 'string'; }).map(function (i) {
+      var h = r[1], cab = typeof lote.cab === 'string' ? lote.cab : '';
+      var items = lote.items.filter(function (i) { return i && typeof i.xml === 'string'; }).map(function (i) {
         return { b: new TextEncoder().encode(i.xml), pdf: pdfBytes(i.pdf), linea: typeof i.linea === 'string' ? i.linea : '', cab: cab };
-      }));
+      });
+      if (!items.length) return;
+      pend.push(items);
       await guardarCola();
       if (!h || !(await permitido(h).catch(function () { return false; }))) mostrarBanner(true); /* lote ya guardado en la cola: nada se pierde */
       vaciar(); /* archiva al instante si hay cliente activo y carpeta autorizada */
     });
-  });
+  }
+  window.JV_SRI_ARCHIVADOR = { recibirLote: recibirLote };
+  function recogerLotes() { var q = window.__JV_SRI_LOTES; if (q && q.length) q.splice(0).forEach(recibirLote); }
+  /* Fase de captura: comprobantes-sri-completos.js detiene la propagación de los lotes 03-07, pero esta escucha corre antes */
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (e.source !== window || !d || d.source !== 'JAVTEFA_CONECTOR_SRI' || d.type !== 'XML_LOTE' || !d.lote) return;
+    recibirLote(d.lote);
+  }, true);
+  recogerLotes();
 
   var campo;
   ['sec-cDash', 'sec-cComp', 'sec-cFact'].forEach(function (id) {
@@ -419,6 +466,7 @@
     campo.value = act;
   }
   setInterval(function () {
+    recogerLotes();
     if (!(espera++ % 5)) llenar().catch(function () {});
     revisarAcceso().catch(function () {});
     vaciar();

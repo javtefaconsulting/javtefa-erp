@@ -1,9 +1,11 @@
 /* js/comprobantes-sri-completos.js · N/C (04), N/D (05), Liquidaciones (03), Guías (06), Retenciones (07).
-   Cargar ANTES de conector-sri-bridge.js. Datos propios en activeCli.contData.compSRI. */
+   Cargar ANTES de conector-sri-bridge.js. Datos propios en activeCli.contData.compSRI.
+   Todo lote del conector y todo XML importado se entrega también a archivador-sri-v2.js (JV_SRI_ARCHIVADOR) para el archivo en disco D:. */
 (function () {
   'use strict';
   var SRC = 'JAVTEFA_CONECTOR_SRI', SEC = 'cNotasSRI', MAXB = 3e6, MAXN = 500;
   var TIPOS = { '04': 'N/C', '05': 'N/D', '03': 'Liquidaciones', '06': 'Guías de Remisión', '07': 'Retenciones' };
+  var MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   var tab = '04', per = new Date().toISOString().slice(0, 7), cola = [], vistos = {}, ultimoCli = null;
 
   /* ---------- utilidades ---------- */
@@ -36,6 +38,14 @@
     var d = c.contData = c.contData || {};
     ['compSRI', 'compras', 'ventas', 'asientos', 'catalogo'].forEach(function (k) { d[k] = d[k] || []; });
     return d;
+  }
+
+  /* Entrega un lote al archivador (disco D:). Si aún no cargó, queda en window.__JV_SRI_LOTES y él lo recoge. */
+  function aArchivador(lote) {
+    try {
+      if (window.JV_SRI_ARCHIVADOR && typeof window.JV_SRI_ARCHIVADOR.recibirLote === 'function') window.JV_SRI_ARCHIVADOR.recibirLote(lote);
+      else (window.__JV_SRI_LOTES = window.__JV_SRI_LOTES || []).push(lote);
+    } catch (e) { console.warn('Archivador SRI:', e); }
   }
 
   /* ---------- lectura XML ---------- */
@@ -183,12 +193,14 @@
     return 'ok';
   }
 
-  function procesar(textos, c) {
-    var r = { ok: 0, dup: 0, mal: [] };
+  function procesar(textos, c, reenviar) {
+    var r = { ok: 0, dup: 0, mal: [] }, fw = [];
     textos.slice(0, MAXN).forEach(function (t) {
       if (getCli() !== c) return r.mal.push('cambió el cliente activo');
-      try { r[registrar(t, c)]++; } catch (e) { r.mal.push(e.message); }
+      try { r[registrar(t, c)]++; fw.push({ xml: t }); } catch (e) { r.mal.push(e.message); }
     });
+    /* XML importados a mano (ok o ya registrados): también al archivador; los duplicados se omiten allí por SHA-256 */
+    if (reenviar && fw.length) aArchivador({ id: 'imp-' + Date.now() + '-' + Math.random().toString(36).slice(2), items: fw });
     if (r.ok) {
       try { if (typeof sv === 'function') sv(); if (typeof rDiario === 'function') rDiario(); if (typeof rCompras === 'function') rCompras(); } catch (e) { console.warn(e); }
     }
@@ -212,6 +224,7 @@
     var l = d.lote, items = l.items || [];
     var mios = items.filter(function (i) { return i && TIPOS[String(i.clave || '').substr(8, 2)]; });
     if (!mios.length) return;
+    aArchivador(l); /* antes de cualquier stopImmediatePropagation: el archivador siempre recibe el lote (se deduplica por id) */
     var facturas = items.some(function (i) { return i && String(i.clave || '').substr(8, 2) === '01'; });
     /* Sin facturas: este módulo responde solo y el puente no emite un RECHAZADO. Con facturas: el ACK lo da el puente. */
     if (!facturas) e.stopImmediatePropagation();
@@ -292,6 +305,36 @@
       return base(x).concat(x.rucEmisor, x.docMod, x.motivo, money(x.base), money(x.base0), money(x.iva), money(x.total), x.nota || '', x.clave);
     }));
   }
+  function nombrePer(p) { return p.length === 7 ? MESES[+p.slice(5, 7) - 1] + ' de ' + p.slice(0, 4) : p.length === 4 ? 'todo ' + p : 'todos los períodos'; }
+  /* Aviso cuando el mes elegido está vacío pero el ejercicio fiscal tiene movimientos en otros meses */
+  function aviso(d) {
+    if (tab === 'R' || per.length !== 7 || !MESES[+per.slice(5, 7) - 1]) return '';
+    if (d.compSRI.some(function (x) { return x.codDoc === tab && String(x.fecha).indexOf(per) === 0; })) return '';
+    var y = per.slice(0, 4), meses = {}, otros = {}, total = 0, tot2 = 0;
+    d.compSRI.forEach(function (x) {
+      var f = String(x.fecha || '');
+      if (f.slice(0, 4) !== y) return;
+      if (x.codDoc === tab) { meses[f.slice(0, 7)] = (meses[f.slice(0, 7)] || 0) + 1; total++; }
+      else { otros[x.codDoc] = (otros[x.codDoc] || 0) + 1; tot2++; }
+    });
+    var b = 'class="btn text-xs" style="margin:2px 4px 2px 0"', box = 'background:#fef3c7;border:1px solid #f59e0b;color:#78350f;padding:10px 12px;border-radius:8px;margin-bottom:10px;font-size:13px';
+    if (total) {
+      var ks = Object.keys(meses).sort();
+      return '<div data-aviso style="' + box + '"><b>⚠️ Sin registros en ' + esc(nombrePer(per)) + '</b>, pero existen ' + total + ' ' + (total === 1 ? 'comprobante registrado' : 'comprobantes registrados') + ' (' + esc(TIPOS[tab]) + ') en ' + y + ': ' +
+        ks.map(function (k) { return esc(MESES[+k.slice(5, 7) - 1].replace(/^./, function (m) { return m.toUpperCase(); })) + ' (' + meses[k] + ')'; }).join(', ') + '.<div style="margin-top:6px">' +
+        ks.map(function (k) { return '<button type="button" ' + b + ' data-mes="' + k + '">Ir a ' + esc(MESES[+k.slice(5, 7) - 1]) + ' (' + meses[k] + ')</button>'; }).join('') +
+        '<button type="button" ' + b + ' data-anio="' + y + '">Ver todo ' + y + '</button><button type="button" ' + b + ' data-todo>Todos los meses</button></div></div>';
+    }
+    if (tot2) return '<div data-aviso style="' + box + '"><b>⚠️ Sin registros de ' + esc(TIPOS[tab]) + ' en ' + y + '</b>, pero hay ' + tot2 + ' comprobante(s) de otros tipos en ese ejercicio.<div style="margin-top:6px">' +
+      Object.keys(otros).sort().map(function (k) { return '<button type="button" ' + b + ' data-tab="' + k + '" data-anio="' + y + '">' + esc(TIPOS[k]) + ' (' + otros[k] + ')</button>'; }).join('') + '<button type="button" ' + b + ' data-todo>Todos los meses</button></div></div>';
+    return '';
+  }
+  function fijarPer(v) {
+    per = v || '';
+    var i = document.querySelector('#sec-' + SEC + ' [data-per]');
+    if (i) i.value = per.length === 7 ? per : '';
+    pintar();
+  }
   function pintar() {
     var s = document.getElementById('sec-' + SEC), c = getCli();
     if (!s) return;
@@ -302,7 +345,9 @@
     s.querySelector('[data-tabs]').innerHTML = Object.keys(TIPOS).concat('R').map(function (k) {
       return '<button class="btn ' + (k === tab ? '' : 'btn-o ') + 'text-xs" data-tab="' + k + '">' + (TIPOS[k] || 'Resumen neto') + '</button>';
     }).join('');
-    cuerpo.innerHTML = tab === 'R' ? resumen(d) : listado(d);
+    cuerpo.innerHTML = tab === 'R' ? resumen(d) : aviso(d) + listado(d);
+    var st = s.querySelector('[data-estado]');
+    if (st) st.textContent = 'Mostrando: ' + nombrePer(per);
   }
 
   function syncNav() {
@@ -330,11 +375,19 @@
     s.className = 'sec'; s.id = 'sec-' + SEC;
     s.innerHTML = '<h2 class="page-title text-xl text-navy-900 mb-1">N/C, N/D, Guías y Retenciones</h2>' +
       '<div class="panel mb-3"><label class="lbl">Cargar XML (03, 04, 05, 06, 07)</label><input type="file" accept=".xml,text/xml" multiple data-file> ' +
-      '<label class="lbl">Período (vacío = todo)</label><input type="month" data-per value="' + per + '"></div>' +
+      '<label class="lbl">Período (vacío = todo)</label><span style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px"><input type="month" data-per value="' + per + '">' +
+      '<button type="button" class="btn" data-todo style="font-weight:700;white-space:nowrap">📅 Todo el año (Todos los meses)</button><span class="text-xs" data-estado></span></span></div>' +
       '<div class="flex flex-wrap gap-2 mb-3" data-tabs></div><div class="panel" data-cuerpo></div>';
     hermana.parentNode.appendChild(s);
 
-    s.addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) { tab = b.getAttribute('data-tab'); pintar(); } });
+    s.addEventListener('click', function (e) {
+      var t = e.target.closest('[data-tab]'), m = e.target.closest('[data-mes]'), y = e.target.closest('[data-anio]'), z = e.target.closest('[data-todo]');
+      if (t) tab = t.getAttribute('data-tab');
+      if (m) return fijarPer(m.getAttribute('data-mes'));
+      if (y) return fijarPer(y.getAttribute('data-anio'));
+      if (z) return fijarPer('');
+      if (t) pintar();
+    });
     s.querySelector('[data-per]').addEventListener('change', function () { per = this.value; pintar(); });
     s.querySelector('[data-file]').addEventListener('change', async function () {
       var inp = this, c = getCli(), files = Array.prototype.slice.call(inp.files);
@@ -342,7 +395,7 @@
       var textos = await Promise.all(files.map(function (f) { return f.size > MAXB ? Promise.resolve(null) : f.text(); }));
       inp.value = '';
       if (getCli() !== c) return say('Cambió el cliente activo: vuelva a cargar los archivos', true);
-      procesar(textos, c);
+      procesar(textos, c, true);
     });
     /* Al usar otra opción del menú, ocultar esta sección. */
     document.addEventListener('click', function (e) {
