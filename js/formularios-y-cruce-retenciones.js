@@ -1,6 +1,7 @@
 /* js/formularios-y-cruce-retenciones.js · JAVTEFA ERP (Ecuador)
    Centro unificado de Formularios SRI (F104, F103, F102, F101, F106, ISD-CPT, ATS, AGP)
    + cruce automático de retenciones recibidas (codDoc 07) hacia formularios.
+   F102 rediseñado por bloques A–E (ejercicio fiscal anual, gastos personales/rebaja, liquidación 832–999, resumen 1005–1099, contabilidad 311–7999).
    Módulo NUEVO e independiente: no modifica ningún .js existente.
    Cargar DESPUÉS de comprobantes-sri-completos.js y modulos-17-tributario-sri.js.
    Datos propios: activeCli.contData.formSRI (aislado por cliente; se valida contra activeCli.ruc).
@@ -15,7 +16,10 @@
     ['ATS', 'ATS · Anexo Transaccional'], ['AGP', 'AGP · Anexo Gastos Personales']
   ];
   var ANUALES = { F102: 1, F101: 1, ISD: 1, AGP: 1 };
-  var st = { form: 'F104', per: new Date().toISOString().slice(0, 7), ultimo: null };
+  var ANIOS = [2024, 2025, 2026, 2027];
+  var ANUAL_SEL = { F102: 1, F101: 1 };   /* formularios que usan Ejercicio Fiscal Anual en lugar de mes */
+  function anioDef() { var y = new Date().getFullYear(); return ANIOS.indexOf(y) >= 0 ? y : 2026; }
+  var st = { form: 'F104', per: new Date().toISOString().slice(0, 7), anio: anioDef(), ultimo: null, open: { A: 1, B: 0, C: 1, D: 0, E: 1 } };
   var link = null, sec = null;
 
   /* ---------- utilidades ---------- */
@@ -35,7 +39,7 @@
   function iso(f) { var m = String(f || '').match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : String(f || '').slice(0, 10); }
   function anio(f) { return +String(iso(f)).slice(0, 4) || 0; }
   function enP(f, p) { return !p || iso(f).indexOf(p) === 0; }
-  function Y() { return st.per.slice(0, 4); }
+  function Y() { return ANUAL_SEL[st.form] ? String(st.anio) : st.per.slice(0, 4); }
   function esRuc(id, c) { var m = idCli(c); id = digitos(id); if (m.length === 10) m += '001'; return m.length === 13 && id === m; }
   function esCedula(id, c) { id = digitos(id); return id.length === 10 && idCli(c).slice(0, 10) === id; }
   function save() { try { if (typeof sv === 'function') sv(); } catch (e) { console.warn(e); } }
@@ -323,26 +327,289 @@
         [tot(['Total gastos', fm(C.tG)]), tot(['UTILIDAD / (PÉRDIDA) DEL EJERCICIO', fm(C.utilidad)])]), [1]) +
       '<p class="text-[11px] text-slate-500">Resumen tomado de los asientos del ERP; la homologación cuenta→casillero depende del plan de cuentas.</p>';
   }
+  /* ---------- Formulario 102 · parámetros fiscales (parametrizables: validar con la resolución SRI vigente de cada ejercicio) ---------- */
+  /* Cada fila: [límite superior del tramo, tarifa marginal del tramo]. El impuesto se acumula tramo a tramo (tabla LORTI art. 36). */
+  var IR_TABLAS = {
+    2024: [[11722, 0], [14930, 0.05], [19385, 0.10], [25638, 0.12], [33738, 0.15], [44721, 0.20], [59537, 0.25], [79388, 0.30], [105580, 0.35], [Infinity, 0.37]],
+    2025: [[12081, 0], [15387, 0.05], [19978, 0.10], [26422, 0.12], [34771, 0.15], [46086, 0.20], [61356, 0.25], [81811, 0.30], [108810, 0.35], [Infinity, 0.37]]
+  };
+  var PARAM_CFB = { 2024: 800, 2025: 815, 2026: 830, 2027: 845 };      /* Canasta Familiar Básica referencial (editable en el Bloque B) */
+  var CFB_MULT = [7, 9, 11, 14, 17, 20];                                 /* tope total de gastos personales en CFB según N° de cargas (0..5+) */
+  var RIMPE_TRAMOS = [[20000, 0], [30000, 0.01], [50000, 0.0125], [70000, 0.015], [100000, 0.0175], [200000, 0.0185], [300000, 0.02]];
+  var RUBROS_GP = [
+    ['773', 'Educación', /educ|escolar|colegio|universid|matricula|pension|curso|libro/],
+    ['774', 'Salud', /salud|medic|farmac|hospital|clinic|dental|odonto|prepagada/],
+    ['775', 'Alimentación', /aliment|supermerc|comida|restaur|viveres/],
+    ['776', 'Vivienda', /vivienda|arriendo|alquiler|hipotec|predial|inmueble/],
+    ['777', 'Vestimenta', /vest|ropa|calzado|prenda/],
+    ['796', 'Turismo', /turis|hotel|hospedaje|viaje|aerolinea|pasaje/]
+  ];
+  var R_ACT = [['611', '631', 'EMP', 'Actividad empresarial'], ['612', '632', 'PRO', 'Libre ejercicio profesional'], ['614', '634', 'ARR', 'Arriendo de inmuebles']];
+  var TB = {
+    A: 'Bloque A · Rentas gravadas no registradas en contabilidad (No obligados)',
+    B: 'Bloque B · Rentas exentas y gastos personales (cruce con Anexo AGP)',
+    C: 'Bloque C · Resumen impositivo y liquidación (Cas. 832–999)',
+    D: 'Bloque D · Resumen financiero informativo (Cas. 1005–1099)',
+    E: 'Bloque E · Obligados a llevar contabilidad (Estado de Situación, Resultados y Conciliación)'
+  };
+  /* Agrupación de cuentas del ERP a casilleros: la última regla (re = null) recibe lo no clasificado. */
+  var RA = [['311', 'Efectivo y equivalentes (caja y bancos)', /caja|banco/], ['321', 'Cuentas y documentos por cobrar', /cobrar|cliente/], ['331', 'Inventarios', /inventario|mercader|materia prima|suministro/],
+    ['341', 'Créditos tributarios (IVA, retenciones, anticipos, ISD)', /credito tributario|iva compra|iva en compra|anticipo|retencion/],
+    ['411', 'Propiedad, planta y equipo', /equipo|vehiculo|mueble|edificio|terreno|maquinaria|depreciacion|computacion/], ['451', 'Otros activos', null]];
+  var RP = [['541', 'Obligaciones laborales (IESS, beneficios sociales)', /iess|sueldo|nomina|beneficio|decimo|salario|vacacion|participacion/],
+    ['511', 'Cuentas y documentos por pagar (proveedores)', /proveedor|cuentas por pagar|documentos por pagar|acreedor/],
+    ['531', 'Obligaciones tributarias (IVA, retenciones, renta, SRI)', /\biva\b|retencion|impuesto|renta|\bsri\b|tribut/],
+    ['521', 'Obligaciones con instituciones financieras', /prestamo|credito bancario|sobregiro|tarjeta|financier/], ['551', 'Otros pasivos', null]];
+  var RI = [['6011', 'Ventas y prestación de servicios', /venta|servicio|honorario/], ['6031', 'Rendimientos financieros e intereses', /interes|rendimiento|financier/], ['6051', 'Otros ingresos', null]];
+  var RG = [['7110', 'Gastos de personal', /sueldo|salario|nomina|iess|beneficio|decimo|personal/],
+    ['7310', 'Gastos financieros, multas e intereses', /interes|financ|comision|mora|multa|\bisd\b|bancari/], ['7210', 'Gastos de operación, administración y ventas', null]];
+
+  function agrup(lista, reglas) {
+    var out = reglas.map(function (r) { return { c: r[0], t: r[1], re: r[2], v: 0 }; });
+    lista.forEach(function (z) {
+      var n = norm(z[0]), dst = null, i;
+      for (i = 0; i < out.length; i++) { if (out[i].re && out[i].re.test(n)) { dst = out[i]; break; } }
+      if (!dst) dst = out[out.length - 1];
+      dst.v = sum(dst.v, z[1]);
+    });
+    out.sort(function (a, b) { return a.c < b.c ? -1 : 1; });
+    return out;
+  }
+  function tablaIR(y) { return IR_TABLAS[y] || IR_TABLAS[2025]; }
+  function irLORTI(base, y) {
+    var T = tablaIR(y), ant = 0, imp = 0, i;
+    for (i = 0; i < T.length; i++) { if (base <= ant) break; imp += (Math.min(base, T[i][0]) - ant) * T[i][1]; ant = T[i][0]; }
+    return r2(imp);
+  }
+  function rimpeImp(ing) {
+    var i; if (ing <= 20000) return 0;
+    for (i = 1; i < RIMPE_TRAMOS.length; i++) { if (ing <= RIMPE_TRAMOS[i][0]) return r2(ing * RIMPE_TRAMOS[i][1]); }
+    return r2(ing * 0.02);
+  }
+  /* Gastos personales del ERP (misma fuente que el AGP) repartidos por rubro del F102. */
+  function gpRubros(d, a) {
+    var m = {}, otros = 0;
+    d.compras.forEach(function (x) {
+      if (x.estado === 'ANULADA' || !enP(x.fecha, a)) return;
+      var cl = typeof clasifDe === 'function' ? clasifDe(x) : (x.clasificacion || ''); if (cl !== 'PERSONAL' && !x.gastoPersonal) return;
+      var k = norm(x.tipoGasto || x.rubro || x.categoria || 'otros'), v = x.total != null ? x.total : sum(x.base, x.base0, x.iva), hit = null;
+      RUBROS_GP.forEach(function (r) { if (!hit && r[2].test(k)) hit = r[0]; });
+      if (hit) m[hit] = sum(m[hit] || 0, v); else otros = sum(otros, v);
+    });
+    return { m: m, otros: otros };
+  }
+
+  /* Cálculo único del F102: alimenta la vista por bloques y la exportación a PDF. */
+  function calc102(c, d, s, L, a) {
+    var cfg = s.f102[a] = s.f102[a] || {}, ay = +a, rim = esRimpe(c, s), oblig = !!s.oblig, act = cfg.act || 'EMP';
+    var g = function (k) { return r2(cfg[k] || 0); }, H = function (t) { return { h: t }; };
+    var n = netos(d, a), R = totRet(s, L, a), ents = entradasISD(c, s, L), c851 = cas851(s, ents, ay), C = oblig ? contab(d, a) : null;
+    var ingERP = sum(n.V.base, n.V.base0), gasERP = sum(n.C.base, n.C.base0, R.isdGasto), ing = {}, gas = {}, auto = {};
+
+    /* Bloque A */
+    R_ACT.forEach(function (r) {
+      var sel = !oblig && r[2] === act; auto[r[2]] = sel;
+      ing[r[2]] = sel ? ingERP : g('i' + r[0]); gas[r[2]] = sel ? gasERP : g('g' + r[1]);
+    });
+    var c618 = g('c618'), c659 = sum(ing.EMP, ing.PRO, ing.ARR, c618), c669 = sum(gas.EMP, gas.PRO, gas.ARR), netoA = sum(c659, -c669);
+
+    /* Bloque B */
+    var c684 = g('c684'), c685 = g('c685'), c689 = sum(c684, c685);
+    var cargas = Math.max(0, parseInt(cfg.c767, 10) || 0), cat = cfg.c768 === 'SI', c771 = Math.max(0, parseInt(cfg.c771, 10) || 0);
+    var gp = gpRubros(d, a), fb = tablaIR(ay)[0][0], cfb = cfg.cfb > 0 ? r2(cfg.cfb) : (PARAM_CFB[ay] || PARAM_CFB[2026]), fc = cat ? 2 : 1;
+    var capR = { '773': 0.325 * fb, '774': 1.3 * fb * fc, '775': 0.325 * fb, '776': 0.325 * fb, '777': 0.325 * fb, '796': 0.325 * fb }, rub = {}, ded = 0, tGP = 0;
+    RUBROS_GP.forEach(function (r) { var v = sum(gp.m[r[0]] || 0, g('x' + r[0])); rub[r[0]] = v; tGP = sum(tGP, v); ded = sum(ded, Math.min(v, capR[r[0]])); });
+    var capTot = r2(CFB_MULT[Math.min(cargas, 5)] * cfb * fc), ingGrav = oblig ? sum(C.tI, c659) : c659, lim50 = r2(ingGrav * 0.5);
+    var dedTot = r2(Math.max(0, Math.min(ded, capTot, lim50))), c828 = rim ? 0 : r2(dedTot * 0.20);
+
+    /* Bloque E · conciliación (solo obligados) */
+    var conc = null, baseConc = 0;
+    if (oblig) {
+      var noDed = C.G.reduce(function (t, z) { return /no deducible/i.test(z[0]) ? sum(t, z[1]) : t; }, 0);
+      var c703 = r2(C.utilidad), c704 = g('c704'), c706 = g('c706'), c708 = g('c708'), c720 = sum(c703, -c704, -c689, -c706, noDed, c708);
+      conc = { c703: c703, c704: c704, c705: c689, c706: c706, c707: noDed, c708: c708, c720: c720, c725: c720 < 0 ? r2(-c720) : 0, c730: Math.max(0, c720) };
+      baseConc = conc.c730;
+    }
+
+    /* Bloque C */
+    var base832 = Math.max(0, sum(netoA, baseConc)), man = g('impCausado');
+    var c839 = rim ? 0 : (man > 0 ? man : irLORTI(base832, ay)), c827 = rim ? (man > 0 ? man : rimpeImp(c659)) : 0;
+    var c842 = rim ? 0 : Math.max(0, sum(c839, -c828)), impNeto = rim ? c827 : c842;
+    var c846 = g('c846'), c850 = g('c850'), credTot = sum(R.renta, c846, c850, c851);
+    var c855 = Math.max(0, sum(impNeto, -credTot)), c856 = Math.max(0, sum(credTot, -impNeto));
+    var c890 = g('c890'), c902 = Math.max(0, sum(c855, -c890)), c903 = g('c903'), c904 = g('c904'), c999 = sum(c902, c903, c904);
+
+    /* Bloque D */
+    var v1005 = n.V.base, v1010 = n.V.base0, tIng, cost = 0, gOp, gFin;
+    if (oblig) { var gg = agrup(C.G, RG).filter(function (z) { return z.c === '7310'; })[0]; gFin = gg ? gg.v : 0; tIng = C.tI; cost = C.tC; gOp = sum(C.tG, -gFin); }
+    else { tIng = sum(c659, c689); gFin = R.isdGasto; gOp = sum(c669, -gFin); }
+    var v1015 = Math.max(0, sum(tIng, -v1005, -v1010)), totIng = sum(v1005, v1010, v1015), c1025 = sum(totIng, -cost), c1040 = sum(c1025, -gOp), c1075 = sum(c1040, -gFin), c1099 = sum(c1075, -impNeto);
+
+    /* ---- filas por bloque ---- */
+    var S = {};
+    S.A = [H('Rentas gravadas no registradas en contabilidad' + (oblig ? ' · con contabilidad activa los valores del ERP se reportan en el Bloque E (aquí solo ingrese rentas ajenas a la contabilidad)' : ''))];
+    R_ACT.forEach(function (r) {
+      var au = auto[r[2]];
+      S.A.push({ c: r[0], t: r[3] + ' · ingresos' + (au ? ' (automático: ventas netas del ERP)' : ''), v: ing[r[2]], e: au ? null : 'i' + r[0] });
+      S.A.push({ c: r[1], t: r[3] + ' · costos y gastos deducibles' + (au ? ' (automático: compras de negocio + ISD gasto si no es CPT)' : ''), v: gas[r[2]], e: au ? null : 'g' + r[1] });
+    });
+    S.A.push({ c: '618', t: 'Rendimientos financieros gravados', v: c618, e: 'c618' });
+    S.A.push({ c: '659', t: 'Subtotal ingresos gravados', v: c659, tot: 1 });
+    S.A.push({ c: '669', t: 'Subtotal costos y gastos deducibles', v: c669, tot: 1 });
+    S.A.push({ c: '', t: 'Utilidad / (pérdida) de rentas no registradas en contabilidad (659 − 669)', v: netoA, tot: 1 });
+
+    S.B = [H('Rentas exentas'),
+      { c: '684', t: 'Rendimientos financieros exentos (intereses bancarios)', v: c684, e: 'c684' },
+      { c: '685', t: 'Décimos tercero y cuarto sueldo / Fondos de reserva', v: c685, e: 'c685' },
+      { c: '689', t: 'Total rentas exentas', v: c689, tot: 1 },
+      H('Cargas familiares y enfermedades catastróficas'),
+      { c: '767', t: 'Número de cargas familiares', v: cargas, int: true, e: 'c767' },
+      { c: '768', t: 'Enfermedad catastrófica, rara o huérfana (contribuyente o cargas)', v: cat ? 'SI' : 'NO', sel: [['NO', 'No'], ['SI', 'Sí']], e: 'c768' },
+      { c: '771', t: 'Número de personas con enfermedad catastrófica', v: c771, int: true, e: 'c771' },
+      H('Gastos personales · cruce automático con el Anexo AGP del ERP')];
+    RUBROS_GP.forEach(function (r) { S.B.push({ c: r[0], t: r[1] + ' (AGP del ERP + ajuste)', v: rub[r[0]], aj: 'x' + r[0], ajv: g('x' + r[0]) }); });
+    S.B.push({ c: '797', t: 'Total gastos personales', v: tGP, tot: 1 });
+    S.B.push({ c: '', t: 'Gastos personales sin rubro reconocido (no incluidos: clasifíquelos en el AGP)', v: gp.otros });
+    S.B.push({ c: '', t: 'Canasta Familiar Básica aplicada (referencial · editable)', v: cfb, e: 'cfb' });
+    S.B.push({ c: '', t: 'Límite total deducible (' + cargas + ' carga(s) × CFB; máximo 50% de ingresos gravados)', v: Math.min(capTot, lim50) });
+    S.B.push({ c: '', t: 'Gastos personales deducibles tras límites por rubro y total', v: dedTot });
+    S.B.push({ c: '828', t: 'Rebaja por gastos personales (20% del deducible' + (rim ? ' · no aplica en RIMPE' : '') + ')', v: c828, tot: 1 });
+
+    S.C = [H('Base imponible e impuesto causado'),
+      { c: '832', t: 'Base imponible gravada' + (oblig ? ' (Bloque A neto + base de conciliación tributaria)' : ' (659 − 669)'), v: base832, tot: 1 },
+      { c: '839', t: 'Impuesto causado · Régimen General (tabla LORTI ' + a + ')' + (rim ? ' · no aplica (RIMPE)' : ''), v: c839 },
+      { c: '827', t: 'Impuesto RIMPE Emprendedor' + (rim ? '' : ' · no aplica (Régimen General)'), v: c827 },
+      { c: '', t: 'Impuesto causado manual (opcional; 0 = cálculo automático)', v: man, e: 'impCausado' },
+      { c: '828', t: '(-) Rebaja por gastos personales', v: c828 },
+      { c: '842', t: 'Impuesto causado mayor a rebaja', v: c842, tot: 1 },
+      H('Créditos tributarios (cruce automático)'),
+      { c: rim ? '865' : '845', t: '(-) Retenciones en la fuente de renta recibidas (automático desde XML codDoc 07)', v: R.renta },
+      { c: '846', t: '(-) Retenciones en relación de dependencia', v: c846, e: 'c846' },
+      { c: '850', t: '(-) Crédito tributario de años anteriores', v: c850, e: 'c850' },
+      { c: '851', t: '(-) Crédito tributario por ISD en importaciones (listado CPT · desde control ISD-CPT)', v: c851 },
+      { c: '', t: 'Total créditos tributarios', v: credTot, tot: 1 },
+      H('Resultado de la liquidación'),
+      { c: rim ? '868' : '855', t: 'Total impuesto a pagar', v: c855, tot: 1 },
+      { c: rim ? '869' : '856', t: 'Saldo a favor del contribuyente', v: c856, tot: 1 },
+      H('Valores a pagar'),
+      { c: '890', t: '(-) Pago previo', v: c890, e: 'c890' },
+      { c: '902', t: 'Total impuesto a pagar', v: c902 },
+      { c: '903', t: 'Interés por mora', v: c903, e: 'c903' },
+      { c: '904', t: 'Multa', v: c904, e: 'c904' },
+      { c: '999', t: 'TOTAL PAGADO', v: c999, tot: 1 }];
+
+    S.D = [{ c: '1005', t: 'Ingresos operacionales · ventas con IVA (ERP)', v: v1005 }, { c: '1010', t: 'Ingresos operacionales · ventas tarifa 0% (ERP)', v: v1010 },
+      { c: '1015', t: 'Otros ingresos (rentas gravadas y exentas no provenientes de ventas del ERP)', v: v1015 }, { c: '', t: 'Total ingresos', v: totIng, tot: 1 },
+      { c: '1020', t: 'Costo de ventas' + (oblig ? '' : ' (el ERP no separa costo de gasto: compras de negocio se presentan en gastos)'), v: cost },
+      { c: '1025', t: 'Utilidad bruta', v: c1025, tot: 1 }, { c: '1030', t: 'Gastos operacionales (administración y ventas)', v: gOp },
+      { c: '1035', t: 'Gastos financieros y otros (incl. ISD gasto)', v: gFin }, { c: '1040', t: 'Utilidad operacional', v: c1040, tot: 1 },
+      { c: '1075', t: 'Utilidad antes de impuesto a la renta', v: c1075, tot: 1 }, { c: '839', t: '(-) Impuesto causado (839 · ' + (rim ? 'RIMPE 827' : 'neto de rebaja 828') + ')', v: impNeto },
+      { c: '1099', t: 'UTILIDAD NETA', v: c1099, tot: 1 }];
+
+    S.E = null;
+    if (oblig) {
+      var AA = agrup(C.A, RA), PP = agrup(C.P, RP), II = agrup(C.I, RI), GG = agrup(C.G, RG), pc = 0, pr = 0;
+      C.T.forEach(function (z) { if (/capital|aporte|socio|accion/.test(norm(z[0]))) pc = sum(pc, z[1]); else pr = sum(pr, z[1]); });
+      var c698 = sum(C.tT, C.resAcum), c699 = sum(C.tP, c698), dif = sum(C.tA, -c699), mp = function (x) { return { c: x.c, t: x.t, v: x.v }; };
+      var e1 = [H('ACTIVO')].concat(AA.map(mp), [{ c: '499', t: 'Total activo', v: C.tA, tot: 1 }, H('PASIVO')], PP.map(mp), [{ c: '599', t: 'Total pasivo', v: C.tP, tot: 1 }, H('PATRIMONIO'),
+        { c: '', t: 'Capital y aportes', v: pc }, { c: '', t: 'Reservas y otras cuentas patrimoniales', v: pr }, { c: '', t: 'Resultados acumulados de ejercicios anteriores', v: sum(C.resAcum, -C.utilidad) },
+        { c: '', t: 'Resultado del ejercicio', v: C.utilidad }, { c: '698', t: 'Total patrimonio', v: c698, tot: 1 }, { c: '699', t: 'Total pasivo + patrimonio', v: c699, tot: 1 }]);
+      var e2 = [H('INGRESOS')].concat(II.map(mp), [{ c: '6999', t: 'Total ingresos', v: C.tI, tot: 1 }, H('COSTOS Y GASTOS'), { c: '7010', t: 'Costo de ventas y producción', v: C.tC }], GG.map(mp),
+        [{ c: '7999', t: 'Total costos y gastos', v: sum(C.tC, C.tG), tot: 1 }, { c: '701', t: 'Utilidad del ejercicio', v: Math.max(0, C.utilidad), tot: 1 }, { c: '702', t: 'Pérdida del ejercicio', v: Math.max(0, -C.utilidad), tot: 1 }]);
+      var e3 = [{ c: '703', t: 'Utilidad / (pérdida) contable del ejercicio (Estado de Resultados del ERP)', v: conc.c703 },
+        { c: '704', t: '(-) 15% participación de trabajadores', v: conc.c704, e: 'c704' }, { c: '705', t: '(-) Rentas exentas (Cas. 689)', v: conc.c705 },
+        { c: '706', t: '(-) Otras deducciones / amortización de pérdidas', v: conc.c706, e: 'c706' }, { c: '707', t: '(+) Gastos no deducibles registrados (multas e intereses SRI · automático)', v: conc.c707 },
+        { c: '708', t: '(+) Otros gastos no deducibles', v: conc.c708, e: 'c708' }, { c: '720', t: 'Base imponible conciliada', v: conc.c720, tot: 1 },
+        { c: '725', t: 'Pérdida sujeta a amortización', v: conc.c725 }, { c: '730', t: 'Base imponible aplicada al Cas. 832', v: conc.c730, tot: 1 }];
+      S.E = [{ t: 'Estado de Situación Financiera (Cas. 311–699) · al 31/12/' + a, rows: e1 }, { t: 'Estado de Resultados (Cas. 6011–7999) · año ' + a, rows: e2 }, { t: 'Conciliación tributaria (Cas. 703–730)', rows: e3 }];
+      S.dif = dif;
+    }
+    return { cfg: cfg, rim: rim, oblig: oblig, act: act, S: S, ingERP: ingERP, rev: n.rev, c851: c851, c856: c856, c999: c999, cfb: cfb, ay: ay };
+  }
+
+  function celda(r, a) {
+    if (r.sel) return { h: '<select class="inp text-xs" data-act="txt" data-grp="f102" data-ctx="' + esc(a) + '" data-k="' + r.e + '">' + opts(r.sel, r.v) + '</select>' };
+    if (r.int) return { h: '<input type="number" step="1" min="0" class="inp" style="width:130px;text-align:right" data-act="int" data-grp="f102" data-ctx="' + esc(a) + '" data-k="' + r.e + '" value="' + (+r.v || 0) + '">' };
+    if (r.aj) return { h: fm(r.v) + ' <span class="text-[10px]">· ajuste manual</span> ' + numIn('f102', a, r.aj, r.ajv) };
+    if (r.e) return { h: numIn('f102', a, r.e, r.v) };
+    return fm(r.v);
+  }
+  function filasTabla(rows, a) {
+    var f = rows.map(function (r) {
+      var z; if (r.h) { z = ['', { h: '<i>' + esc(r.h) + '</i>' }, '']; z.cls = 1; return z; }
+      z = [r.c || '—', r.t, celda(r, a)]; if (r.tot) z.cls = 1; return z;
+    });
+    return tabla(['Cas.', 'Concepto', 'Valor'], f, [2]);
+  }
+  function bloque(id, titulo, cuerpo) {
+    return '<details data-bl="' + id + '" style="border:1px solid #cbd5e1;border-radius:8px;padding:6px 10px;margin:8px 0"' + (st.open[id] ? ' open' : '') + '><summary style="cursor:pointer;font-weight:700;font-size:13px">' + esc(titulo) + '</summary>' + cuerpo + '</details>';
+  }
+  function valTxt(r) {
+    if (r.sel) { var o = r.sel.filter(function (z) { return z[0] === r.v; })[0]; return o ? o[1] : String(r.v); }
+    return r.int ? String(r.v) : fm(r.v);
+  }
+  function seccionesF102(K) {
+    var out = [{ t: TB.A, rows: K.S.A }, { t: TB.B, rows: K.S.B }, { t: TB.C, rows: K.S.C }, { t: TB.D, rows: K.S.D }];
+    if (K.S.E) K.S.E.forEach(function (z, i) { out.push({ t: (i === 0 ? TB.E + ' · ' : '') + z.t, rows: z.rows }); });
+    return out;
+  }
   function vF102(c, d, s, L) {
-    var a = Y(), cfg = s.f102[a] = s.f102[a] || {}, n = netos(d, a), R = totRet(s, L, a), ents = entradasISD(c, s, L), rim = esRimpe(c, s);
-    var ing = sum(n.V.base, n.V.base0), gastoOp = sum(n.C.base, n.C.base0), c684 = r2(cfg.c684 || 0), imp = r2(cfg.impCausado || 0);
-    var c851 = cas851(s, ents, +a), gastos = sum(gastoOp, R.isdGasto), base = Math.max(0, sum(ing, -gastos));
-    var credito = sum(R.renta, c851), saldo = sum(imp, -credito);
-    var oblig = !!s.oblig, aviso = (ing > 300000 && !oblig) ? box('⚠️ Ingresos del año superiores a $300.000: active "Obligado a llevar contabilidad".', '#fef3c7') : '';
-    return h3('Formulario 102 · Renta Personas Naturales · ejercicio ' + a) +
-      '<div class="flex flex-wrap gap-3 items-center mb-2"><label class="text-xs">Régimen: <select class="inp text-xs" data-act="reg" data-ctx="' + a + '">' + opts([['AUTO', 'Automático (' + (rim ? 'RIMPE Emprendedor' : 'General') + ')'], ['GENERAL', 'General'], ['RIMPE', 'RIMPE Emprendedor']], cfg.reg || 'AUTO') + '</select></label>' +
-      '<label class="text-xs font-bold"><input type="checkbox" data-act="oblig"' + (oblig ? ' checked' : '') + '> Obligado a llevar contabilidad (&gt; $300.000)</label></div>' + aviso +
-      tabla(['Concepto', 'Valor'], [
-        ['Ingresos gravados (ventas netas del ERP)', fm(ing)], ['(-) Costos y gastos deducibles (compras de negocio)', fm(gastoOp)],
-        ['(-) ISD como gasto deducible · Cas. 631 (automático desde retenciones)', fm(R.isdGasto)],
-        tot(['Base imponible', fm(base)]),
-        ['Cas. 684 · Rendimientos financieros exentos (intereses bancarios)', { h: numIn('f102', a, 'c684', c684) }],
-        ['Impuesto a la renta causado (según tabla vigente / régimen)', { h: numIn('f102', a, 'impCausado', imp) }],
-        ['(-) Cas. ' + (rim ? '865' : '845') + ' · Retenciones de renta recibidas (automático desde XML)', fm(R.renta)],
-        ['(-) Cas. 851 · Crédito tributario ISD (CPT) aplicado (desde control ISD-CPT)', fm(c851)],
-        tot([saldo > 0 ? 'IMPUESTO A PAGAR' : 'SALDO A FAVOR (devolución / compensación)', fm(Math.abs(saldo))])], [1]) +
-      (c851 && saldo < 0 ? box('Saldo a favor por ISD disponible para devolución o compensación: <b>$' + fm(Math.min(c851, Math.abs(saldo))) + '</b> (ver pestaña ISD-CPT).') : '') +
-      (oblig ? seccionEstados(d) : '') + panelRet(c, s, L, a);
+    var a = Y(), K = calc102(c, d, s, L, a), cfg = K.cfg, rim = K.rim, oblig = K.oblig;
+    var aviso = (K.ingERP > 300000 && !oblig) ? box('⚠️ Ingresos del año superiores a $300.000: active "Obligado a llevar contabilidad".', '#fef3c7') : '';
+    var aviso2 = K.ay > 2025 ? box('ℹ️ Tabla del Impuesto a la Renta y CFB de ' + a + ': parámetros referenciales (se usa la tabla 2025). Valide contra la resolución SRI o use el impuesto manual del Cas. 839/827.', '#fef3c7') : '';
+    var aviso3 = K.rev ? box('⚠️ ' + K.rev + ' compra(s) en REVISAR no incluidas en el cruce.', '#fef3c7') : '';
+    var ctl = '<div class="flex flex-wrap gap-3 items-center mb-2"><label class="text-xs">Régimen: <select class="inp text-xs" data-act="reg" data-ctx="' + a + '">' + opts([['AUTO', 'Automático (' + (rim ? 'RIMPE Emprendedor' : 'General') + ')'], ['GENERAL', 'General'], ['RIMPE', 'RIMPE Emprendedor']], cfg.reg || 'AUTO') + '</select></label>' +
+      '<label class="text-xs">Ventas del ERP como: <select class="inp text-xs" data-act="txt" data-grp="f102" data-ctx="' + a + '" data-k="act"' + (oblig ? ' disabled' : '') + '>' + opts([['EMP', 'Actividad empresarial (611/631)'], ['PRO', 'Libre ejercicio profesional (612/632)'], ['ARR', 'Arriendo de inmuebles (614/634)']], K.act) + '</select></label>' +
+      '<label class="text-xs font-bold"><input type="checkbox" data-act="oblig"' + (oblig ? ' checked' : '') + '> Obligado a llevar contabilidad (&gt; $300.000)</label>' +
+      '<button class="btn btn-o text-xs" data-act="f102-pdf">Exportar F102 (PDF)</button></div>';
+    var bB = filasTabla(K.S.B, a) + '<p class="text-[11px] text-slate-500">Límites por rubro y tope por cargas en múltiplos de la Canasta Familiar Básica: criterio parametrizable, valide contra la normativa vigente.</p>';
+    var bC = filasTabla(K.S.C, a) + (K.c851 && K.c856 > 0 ? box('Saldo a favor por ISD disponible para devolución o compensación: <b>$' + fm(Math.min(K.c851, K.c856)) + '</b> (ver pestaña ISD-CPT).') : '');
+    var bE = '';
+    if (oblig) {
+      bE = K.S.E.map(function (z) { return h3(z.t) + filasTabla(z.rows, a); }).join('') +
+        (K.S.dif ? box('⚠️ El balance no cuadra por $' + fm(K.S.dif) + ': revise las cuentas sin clasificar en el plan de cuentas.', '#fef3c7') : '') +
+        '<p class="text-[11px] text-slate-500">Casilleros agrupados desde el Balance General y Estado de Resultados del ERP; la homologación cuenta→casillero depende del plan de cuentas.</p>' +
+        '<button class="btn btn-o text-xs" data-act="f102-pdf">Exportar PDF formato SRI</button>' +
+        '<details style="margin-top:8px"><summary class="text-xs" style="cursor:pointer">Detalle por cuenta</summary>' + seccionEstados(d) + '</details>';
+    }
+    return h3('Formulario 102 · Renta Personas Naturales · ejercicio fiscal ' + a) + ctl + aviso + aviso2 + aviso3 +
+      bloque('A', TB.A, filasTabla(K.S.A, a)) + bloque('B', TB.B, bB) + bloque('C', TB.C, bC) + bloque('D', TB.D, filasTabla(K.S.D, a)) +
+      (oblig ? bloque('E', TB.E, bE) : box('Marque "Obligado a llevar contabilidad" para desplegar el Bloque E (Estado de Situación Financiera, Estado de Resultados y Conciliación Tributaria).')) +
+      panelRet(c, s, L, a);
+  }
+  function pdfF102(c, s, L) {
+    var a = Y(), d = datos(c), K = calc102(c, d, s, L, a), secs = seccionesF102(K);
+    var tit = 'FORMULARIO 102 · DECLARACIÓN DEL IMPUESTO A LA RENTA PERSONAS NATURALES Y SUCESIONES INDIVISAS';
+    var cab = [['Contribuyente', c.nombre || ''], ['RUC', idCli(c)], ['Ejercicio fiscal', a], ['Régimen', K.rim ? 'RIMPE Emprendedor' : 'General'], ['Obligado a llevar contabilidad', K.oblig ? 'SÍ' : 'NO']];
+    var pie = 'Documento interno generado por JAVTEFA ERP. Valide los casilleros contra el formulario SRI vigente antes de declarar.';
+    try {
+      if (window.jspdf && window.jspdf.jsPDF) {
+        var doc = new window.jspdf.jsPDF(), y = 16, nueva = function (h) { if (y + h > 282) { doc.addPage(); y = 16; } };
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(doc.splitTextToSize(tit, 182), 14, y); y += 11;
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(9); cab.forEach(function (r) { doc.text(r[0] + ': ' + r[1], 14, y); y += 5; }); y += 3;
+        secs.forEach(function (sc) {
+          nueva(14); doc.setFillColor(226, 232, 240); doc.rect(14, y - 4, 182, 6, 'F'); doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5);
+          var tl = doc.splitTextToSize(sc.t, 178); doc.text(tl, 16, y); y += 6 * tl.length + 1;
+          sc.rows.forEach(function (r) {
+            if (r.h) { nueva(8); doc.setFont('helvetica', 'italic'); doc.setFontSize(8); var hl = doc.splitTextToSize(r.h, 175); doc.text(hl, 28, y); y += 4 * hl.length + 1; return; }
+            var ls = doc.splitTextToSize(r.t, 120); nueva(4 * ls.length + 2); doc.setFont('helvetica', r.tot ? 'bold' : 'normal'); doc.setFontSize(8);
+            doc.text(String(r.c || ''), 16, y); doc.text(ls, 30, y); doc.text(valTxt(r), 194, y, { align: 'right' }); y += 4 * ls.length + 1.5;
+          });
+          y += 3;
+        });
+        nueva(10); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.text(doc.splitTextToSize(pie, 180), 14, y);
+        doc.save('F102-' + idCli(c) + '-' + a + '.pdf'); return;
+      }
+    } catch (e) { console.warn(e); }
+    var w = window.open('', '_blank'); if (!w) return say('Permita ventanas emergentes para generar el PDF', true);
+    w.document.write('<html><head><meta charset="utf-8"><title>F102 ' + esc(a) + '</title><style>body{font-family:Arial,sans-serif;padding:24px;font-size:12px}h2{font-size:15px}h3{background:#e2e8f0;padding:4px 8px;font-size:12px;margin:14px 0 4px}table{width:100%;border-collapse:collapse}td{padding:3px 8px;border-bottom:1px solid #ddd}.t td{font-weight:700}</style></head><body><h2>' + esc(tit) + '</h2><p>' +
+      cab.map(function (r) { return '<b>' + esc(r[0]) + ':</b> ' + esc(r[1]); }).join('<br>') + '</p>' +
+      secs.map(function (sc) {
+        return '<h3>' + esc(sc.t) + '</h3><table>' + sc.rows.map(function (r) {
+          return r.h ? '<tr><td colspan="3"><i>' + esc(r.h) + '</i></td></tr>' : '<tr' + (r.tot ? ' class="t"' : '') + '><td style="width:50px">' + esc(r.c || '') + '</td><td>' + esc(r.t) + '</td><td style="text-align:right">' + esc(valTxt(r)) + '</td></tr>';
+        }).join('') + '</table>';
+      }).join('') + '<p style="font-size:11px;color:#555">' + esc(pie) + ' Use Imprimir → Guardar como PDF.</p></body></html>');
+    w.document.close(); w.focus(); setTimeout(function () { w.print(); }, 300);
   }
   function vF101(c, d, s, L) {
     var a = Y(), cfg = s.f101[a] = s.f101[a] || {}, C = contab(d, a), R = totRet(s, L, a), ents = entradasISD(c, s, L), c851 = cas851(s, ents, +a);
@@ -421,6 +688,10 @@
   /* ---------- render ---------- */
   function pintar() {
     if (!sec) return;
+    var an = !!ANUAL_SEL[st.form];
+    sec.querySelector('[data-w="per"]').style.display = an ? 'none' : '';
+    sec.querySelector('[data-w="anio"]').style.display = an ? '' : 'none';
+    sec.querySelector('[data-anio]').value = String(st.anio);
     var c = getCli(), body = sec.querySelector('[data-cuerpo]'); st.ultimo = c;
     if (!c) { body.innerHTML = box('Seleccione un cliente para ver los formularios.'); return; }
     var s = estado(c);
@@ -505,7 +776,9 @@
     }
     else if (a === 'isd') cambiarISD(c, s, t.getAttribute('data-key'), t.value);
     else if (a === 'reg') { var y = t.getAttribute('data-ctx'); s.f102[y] = s.f102[y] || {}; s.f102[y].reg = t.value; save(); pintar(); }
-    else if (a === 'oblig') { s.oblig = t.checked; save(); pintar(); }
+    else if (a === 'oblig') { s.oblig = t.checked; if (t.checked) st.open.E = 1; save(); pintar(); }
+    else if (a === 'txt') { var g2 = t.getAttribute('data-grp'), x2 = t.getAttribute('data-ctx'); s[g2][x2] = s[g2][x2] || {}; s[g2][x2][t.getAttribute('data-k')] = t.value; save(); pintar(); }
+    else if (a === 'int') { var g3 = t.getAttribute('data-grp'), x3 = t.getAttribute('data-ctx'); s[g3][x3] = s[g3][x3] || {}; s[g3][x3][t.getAttribute('data-k')] = Math.max(0, parseInt(t.value, 10) || 0); save(); pintar(); }
     else if (a === 'meta') { var id = t.getAttribute('data-id'); s.meta[id] = s.meta[id] || {}; s.meta[id][t.getAttribute('data-k')] = t.value; save(); }
   }
   function usadoTotalRaw(s, e) {
@@ -513,7 +786,8 @@
   }
   function onClick(t, c, s) {
     var a = t.getAttribute('data-act'), d = datos(c);
-    if (a === 'f106-add') f106Add(c, s);
+    if (a === 'f102-pdf') pdfF102(c, s, retRecibidas(c));
+    else if (a === 'f106-add') f106Add(c, s);
     else if (a === 'f106-del') f106Del(c, s, t.getAttribute('data-id'));
     else if (a === 'f106-pdf') { var p = s.f106.filter(function (z) { return z.id === t.getAttribute('data-id'); })[0]; if (p) pdfF106(p, c); }
     else if (a === 'isd-add') isdAdd(c, s, retRecibidas(c));
@@ -551,10 +825,14 @@
     sec = document.createElement('section'); sec.className = 'sec'; sec.id = 'sec-' + SEC;
     sec.innerHTML = '<h2 class="page-title text-xl text-navy-900 mb-1">Formularios SRI</h2><div class="panel mb-3" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">' +
       '<label class="lbl">Formulario</label><select class="inp" data-form>' + opts(FORMS, st.form) + '</select>' +
-      '<label class="lbl">Período</label><input type="month" class="inp" data-per value="' + st.per + '"><span class="text-xs" data-info></span></div><div class="panel" data-cuerpo></div>';
+      '<span data-w="per"><label class="lbl">Período</label> <input type="month" class="inp" data-per value="' + st.per + '"></span>' +
+      '<span data-w="anio" style="display:none"><label class="lbl">Ejercicio fiscal</label> <select class="inp" data-anio>' + ANIOS.map(function (y) { return '<option value="' + y + '"' + (y === st.anio ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select></span>' +
+      '<span class="text-xs" data-info></span></div><div class="panel" data-cuerpo></div>';
     ref.parentNode.appendChild(sec);
     sec.querySelector('[data-form]').addEventListener('change', function () { st.form = this.value; pintar(); });
-    sec.querySelector('[data-per]').addEventListener('change', function () { if (/^\d{4}-\d{2}$/.test(this.value)) { st.per = this.value; pintar(); } });
+    sec.querySelector('[data-per]').addEventListener('change', function () { if (/^\d{4}-\d{2}$/.test(this.value)) { st.per = this.value; if (ANIOS.indexOf(+this.value.slice(0, 4)) >= 0) st.anio = +this.value.slice(0, 4); pintar(); } });
+    sec.querySelector('[data-anio]').addEventListener('change', function () { var y = +this.value; if (ANIOS.indexOf(y) >= 0) { st.anio = y; st.per = y + st.per.slice(4); pintar(); } });
+    sec.addEventListener('toggle', function (e) { var t = e.target, k = t && t.getAttribute && t.getAttribute('data-bl'); if (k) st.open[k] = t.open ? 1 : 0; }, true);
     sec.addEventListener('change', function (e) {
       var t = e.target.closest('[data-act]'); if (!t || t.tagName === 'BUTTON') return;
       var c = getCli(), s = c && estado(c); if (s) onAct(t, c, s);
@@ -581,6 +859,6 @@
   }, 1500);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', montar); else montar();
 
-  window.JV_FORMULARIOS = { version: '1.0', retencionesRecibidas: function () { var c = getCli(); return c ? retRecibidas(c) : []; }, refrescar: pintar };
+  window.JV_FORMULARIOS = { version: '1.1', retencionesRecibidas: function () { var c = getCli(); return c ? retRecibidas(c) : []; }, refrescar: pintar };
   console.log('JAVTEFA · Formularios SRI + cruce de retenciones OK');
 })();
