@@ -33,7 +33,7 @@
     if (!c) { cola.push(l); ack(l, 'EN_COLA', (l.items || []).length + ' comprobante(s) en espera: entre a un cliente del ERP.'); say('Conector SRI: ' + (l.items || []).length + ' comprobante(s) en espera. Entre a un cliente.'); return esperar(); }
     var v = validar(l, c), dest = l.modo === 'ventas' ? 'Ventas' : 'Compras / Gastos';
     if (!v.ok.length) { ack(l, 'RECHAZADO', 'Ninguna factura válida para ' + c.nombre + ' (' + v.rech.length + ' omitidas por RUC, tipo o formato).'); say('Conector SRI: ningún comprobante corresponde al RUC de ' + c.nombre, true); return; }
-    if (!confirm('Conector SRI → ' + dest + '\nCliente: ' + c.nombre + '\n' + v.ok.length + ' factura(s) XML' + (v.rech.length ? ' (' + v.rech.length + ' omitidas: otro RUC, tipo o formato)' : '') + '\n\n¿Enviar al importador?')) { ack(l, 'CANCELADO', 'Cancelado por el usuario'); return; }
+    say('Conector SRI → ' + dest + ' · ' + c.nombre + ': ingresando ' + v.ok.length + ' factura(s)…');
     try {
       var res;
       if (l.modo === 'ventas') {
