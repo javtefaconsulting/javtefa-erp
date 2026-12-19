@@ -74,8 +74,67 @@
     }, 1500);
   }
 
+  /* Bloque A · historial_declaraciones (Consulta de declaraciones SRI → declaracionesSRI del cliente activo). Aislamiento por RUC; sin borrado; anti-duplicado por No. de serie. */
+  var colaH = [], tmrH = null, KH = ['formulario', 'tipoObligacion', 'periodoFiscal', 'tipo', 'noSerie', 'fechaDeclaracion', 'vencimiento', 'estadoPago', 'estadoDeclaracion'], ESPERA_H = 30 * 60 * 1000;
+  function claveH(o) { return o.noSerie ? 'S|' + o.noSerie : 'C|' + [o.formulario, o.periodoFiscal, o.tipo, o.fechaDeclaracion].join('|'); }
+  function guardarHist(l, c) {
+    var d = l.datos, cd = c.contData || (typeof ctBase === 'function' ? (c.contData = ctBase()) : (c.contData = {}));
+    var arr = Array.isArray(cd.declaracionesSRI) ? cd.declaracionesSRI : (cd.declaracionesSRI = []), have = {}, nuevas = 0, dup = 0, act = 0, inval = 0, ahora = new Date().toISOString();
+    arr.forEach(function (o) { have[claveH(o)] = o; });
+    d.filas.slice(0, 5000).forEach(function (f) {
+      if (!f || typeof f !== 'object') return inval++;
+      var o = {};
+      KH.forEach(function (k) { o[k] = String(f[k] == null ? '' : f[k]).replace(/\s+/g, ' ').trim().slice(0, 200); });
+      if (!o.formulario && !o.noSerie) return inval++;
+      var k = claveH(o);
+      var ex = have[k];
+      if (ex) {   /* mismo No. de serie: solo se actualizan Estado de pago / Estado de declaración (con rastro en ex.cambios; no se borra nada) */
+        var ch = false;
+        ['estadoPago', 'estadoDeclaracion'].forEach(function (cp) {
+          if (o[cp] && o[cp] !== ex[cp]) { (ex.cambios = ex.cambios || []).push({ campo: cp, de: ex[cp], a: o[cp], en: ahora }); ex[cp] = o[cp]; ch = true; }
+        });
+        if (ch) { ex.actualizadoEn = ahora; act++; } else dup++;
+        return;
+      }
+      have[k] = o; o.ruc = String(d.ruc).replace(/\D/g, ''); o.razonSocial = String(d.razonSocial || '').slice(0, 200); o.importadoEn = ahora; o.origen = 'Conector SRI';
+      arr.push(o); nuevas++;
+    });
+    var res = nuevas + ' declaración(es) nueva(s)' + (act ? ' · ' + act + ' con estado actualizado (pago/declaración)' : '') + (dup ? ' · ' + dup + ' sin cambios (No. de serie ya registrado)' : '') + (inval ? ' · ' + inval + ' inválida(s)' : '') + ' · total ' + arr.length;
+    try { bit('Conector SRI', 'historial_declaraciones · RUC ' + d.ruc + ' · ' + res); } catch (e) {}
+    try { sv(); } catch (e) {}
+    try { if (window.ERPStorage) ERPStorage.flush(); } catch (e) {}
+    try { window.dispatchEvent(new CustomEvent('jv:declaraciones-sri-actualizadas', { detail: { ruc: d.ruc, cliente: c.nombre, nuevas: nuevas, actualizadas: act, duplicadas: dup, total: arr.length } })); } catch (e) {}
+    ack(l, 'IMPORTADO', res); say('Conector SRI · ' + c.nombre + ': ' + res);
+  }
+  function procesarHist(l) {
+    var d = l.datos || {};
+    if (!/^\d{13}$/.test(String(d.ruc || '')) || !Array.isArray(d.filas) || !d.filas.length) { ack(l, 'RECHAZADO', 'Historial inválido (sin RUC de 13 dígitos o sin filas).'); return; }
+    var c = cli();
+    if (c && mismo(d.ruc, c.ident)) return guardarHist(l, c);
+    if (!l.t) l.t = Date.now();
+    colaH.push(l);
+    ack(l, 'EN_COLA', d.filas.length + ' declaración(es) en espera: ' + (c ? 'el cliente activo (' + c.nombre + ') no tiene el RUC ' + d.ruc : 'entre a un cliente') + '. Abra el cliente con RUC ' + d.ruc + (d.razonSocial ? ' (' + d.razonSocial + ')' : '') + '.');
+    say('Conector SRI: historial de declaraciones en espera para el RUC ' + d.ruc + '.');
+    if (tmrH) return;
+    tmrH = setInterval(function () {
+      var c2 = cli(), ahora = Date.now(), resto = [];
+      colaH.splice(0).forEach(function (h) {
+        if (c2 && mismo(h.datos.ruc, c2.ident)) guardarHist(h, c2);
+        else if (ahora - h.t > ESPERA_H) ack(h, 'RECHAZADO', 'Historial del RUC ' + h.datos.ruc + ' descartado tras 30 min sin abrir ese cliente. Vuelva a enviarlo desde el SRI.');
+        else resto.push(h);
+      });
+      colaH = resto;
+      if (!colaH.length) { clearInterval(tmrH); tmrH = null; }
+    }, 1500);
+  }
+
   window.addEventListener('message', function (e) {
     var d = e.data;
+    if (e.source === window && d && d.source === SRC && d.type === 'historial_declaraciones' && d.datos) {
+      var hid = d.id || ('H-' + (d.datos.ruc || '') + '-' + (d.datos.extraidoEn || ''));
+      if (vistos[hid]) return;
+      vistos[hid] = 1; procesarHist({ id: hid, datos: d.datos }); return;
+    }
     if (e.source !== window || !d || d.source !== SRC || d.type !== 'XML_LOTE' || !d.lote) return;
     var l = d.lote;
     if ((l.modo !== 'ventas' && l.modo !== 'compras') || vistos[l.id]) return;
