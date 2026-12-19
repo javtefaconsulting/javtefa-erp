@@ -205,9 +205,14 @@
     if (d.length === 10) d += '001';
     if (d.length !== 13) return null;
     var ws = document.getElementById('workspace'); if (ws && ws.offsetParent === null) return null;
-    var anio = (S0 && S0.anio) || parseInt(c && (c.ejercicio || c.periodo || c.anio), 10) || new Date().getFullYear();
+    var anioFS = (typeof window.JVAnioFiscal === 'function') ? window.JVAnioFiscal() : null;   /* AÑO FISCAL de Resumen Cliente (null = Todos) */
+    var anio = anioFS || (S0 && S0.anio) || parseInt(c && (c.ejercicio || c.periodo || c.anio), 10) || new Date().getFullYear();
+    if (S0 && S0.anio !== anio) S0 = null;   /* encargo de otro ejercicio: no mezclar materialidad/riesgos */
     return { ruc: d, nombre: (S0 && S0.enc && S0.enc.cliente) || (c && (c.nombre || c.razonSocial || c.name)) || d, anio: anio, encId: d + '_' + anio, S: S0 && S0.enc ? S0 : null, cli: c };
   }
+
+  /* Cambio de AÑO FISCAL: descarta el año local y el dataset en caché para que cualquier cédula y el resumen usen el ejercicio activo. */
+  window.addEventListener('jv:anio-fiscal', function () { anioSel = null; DSC = null; lastKey = null; });
 
   /* ===================== LECTURA ERP ===================== */
   function erpContData(ci) {

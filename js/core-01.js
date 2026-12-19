@@ -909,17 +909,20 @@ function expClientesCSV(){let csv='Nombre,Ident,Tipo,Regimen,Tel,Email,Dir,Firma
 function expBitacoraCSV(){let csv='Fecha,Usuario,Accion,Detalle\n';(db.bitacora||[]).forEach(b=>{csv+=`"${b.fh}","${b.usuario}","${b.accion}","${b.detalle}"\n`});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='bitacora.csv';a.click()}
 
 /* CLIENTE MODULES */
+window.addEventListener('jv:anio-fiscal',function(){try{if(typeof activeCli!=='undefined'&&activeCli)rCliDash()}catch(e){}});
 function rCliDash(){
   const d=activeCli.contData;
-  const vt=d.ventas.filter(v=>v.estado!=='ANULADA').reduce((s,v)=>s+v.total,0),ct=d.compras.filter(g=>clasifDe(g)==='NEGOCIO').reduce((s,g)=>s+g.total,0);
+  const _ay=(typeof window.JVAnioFiscal==='function')?window.JVAnioFiscal():null,_enA=x=>!_ay||String(x.fecha||'').slice(0,4)===String(_ay),_ayT=_ay?' '+_ay:'';
+  const vL=d.ventas.filter(_enA),cL=d.compras.filter(_enA);
+  const vt=vL.filter(v=>v.estado!=='ANULADA').reduce((s,v)=>s+v.total,0),ct=cL.filter(g=>clasifDe(g)==='NEGOCIO').reduce((s,g)=>s+g.total,0);
   const lowList=(d.productos||[]).filter(p=>p.stock<=(p.min||0)&&(p.estado||'ACTIVO')!=='INACTIVO');
   const low=lowList.length;
   const cxc=(d.ventas||[]).filter(v=>v.estado!=='ANULADA'&&v.pago==='Crédito').reduce((s,v)=>s+(v.total-(v.cobrado||0)),0);
   document.getElementById('cliCards').innerHTML=`
-    <div class="card-s"><div class="num">${d.ventas.length}</div><div class="lbl">Ventas</div></div>
-    <div class="card-s"><div class="num">${fM(vt)}</div><div class="lbl">Total ventas</div></div>
-    <div class="card-s"><div class="num">${d.compras.length}</div><div class="lbl">Compras</div></div>
-    <div class="card-s"><div class="num">${fM(ct)}</div><div class="lbl">Total compras</div></div>
+    <div class="card-s"><div class="num">${vL.length}</div><div class="lbl">Ventas${_ayT}</div></div>
+    <div class="card-s"><div class="num">${fM(vt)}</div><div class="lbl">Total ventas${_ayT}</div></div>
+    <div class="card-s"><div class="num">${cL.length}</div><div class="lbl">Compras${_ayT}</div></div>
+    <div class="card-s"><div class="num">${fM(ct)}</div><div class="lbl">Total compras${_ayT}</div></div>
     <div class="card-s"><div class="num">${fM(cxc)}</div><div class="lbl">Por cobrar</div></div>
     <div class="card-s" style="border-top-color:${low?'#dc2626':'#c9a227'}"><div class="num">${low}</div><div class="lbl">Stock bajo</div></div>`;
   let alertHtml='';

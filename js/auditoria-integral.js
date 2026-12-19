@@ -203,6 +203,17 @@ function getCli() {
     return t;
   }
 
+  /* ===================== AÑO FISCAL (selector de Resumen Cliente) ===================== */
+  function anioDe(f) {
+    var s = String(f || ''), m = /^(\d{4})[-\/]/.exec(s) || /[-\/](\d{4})/.exec(s);
+    return m ? +m[1] : 0;
+  }
+  /* Deja solo ventas, compras, retenciones y asientos del año elegido (evita falsos R07/R08 por mezcla de ejercicios). */
+  function filtrarAnio(d, y) {
+    function ok(x) { return anioDe(x.fecha) === y; }
+    return { ventas: d.ventas.filter(ok), compras: d.compras.filter(ok), retenciones: d.retenciones.filter(ok), asientos: d.asientos.filter(ok) };
+  }
+
   /* ===================== MATERIALIDAD NIA 320 ===================== */
   function calcMaterialidad(t) {
     var p = (P.materialidad && P.materialidad.porcentajes) || DEFAULT_PARAMS.materialidad.porcentajes;
@@ -300,9 +311,11 @@ function getCli() {
     if (!cli || !cli.ruc || running) return Promise.resolve(null);
     running = true;
     var ruc = String(cli.ruc);
+    var anioSel = (typeof window.JVAnioFiscal === 'function') ? window.JVAnioFiscal() : null;
     var d = extraerDatos(cli);
+    if (anioSel) d = filtrarAnio(d, anioSel);
     var t = resumen(d);
-    var anio = parseInt(cli.ejercicio || cli.periodo || cli.anio, 10) || new Date().getFullYear();
+    var anio = anioSel || parseInt(cli.ejercicio || cli.periodo || cli.anio, 10) || new Date().getFullYear();
     var encId = ruc + '_' + anio;
     var m = calcMaterialidad(t);
     S = { ruc: ruc, anio: anio, encId: encId };
@@ -615,6 +628,15 @@ function getCli() {
       });
     }).catch(function (e) { console.error('[Auditoría] no se pudo iniciar IndexedDB', e); });
   }
+
+  /* Cambio de AÑO FISCAL en Resumen Cliente: recalcula el encargo (ruc_año) y repinta si la vista está abierta. */
+  window.addEventListener('jv:anio-fiscal', function () {
+    S = null; tabActual = 0;
+    setTimeout(function () {
+      var sec = document.getElementById(CFG.secCliente);
+      if (sec && sec.classList.contains('on')) abrirCliente(); else ejecutar();
+    }, 0);
+  });
 
   window.JAVTEFA_AUDITORIA = { abrirCliente: abrirCliente, abrirDespacho: abrirDespacho, ejecutar: ejecutar, estado: function () { return S; } };
 

@@ -433,6 +433,12 @@
     ui.sub.textContent = (nom ? nom + ' · ' : '') + 'Valores en USD · ' +
       (state.year === 'all' ? 'Todos los años' : 'Año fiscal ' + state.year);
     lastSig = firma(docs, cli);
+    /* Emite 'jv:anio-fiscal' al fijarse o cambiar el año (incluye el año por defecto de la primera carga). */
+    var clave = (cli ? (cli.id || cli.ruc || '') : '') + '|' + state.year;
+    if (state.emit !== clave) {
+      state.emit = clave;
+      try { window.dispatchEvent(new CustomEvent('jv:anio-fiscal', { detail: { anio: window.JVAnioFiscal() } })); } catch (e) {}
+    }
   }
 
   function ciclo() {
@@ -470,6 +476,9 @@
     window.addEventListener('hashchange', function () { setTimeout(ciclo, 150); });
     document.addEventListener('click', function () { setTimeout(ciclo, 250); }, true);
   }
+
+  /* Año fiscal elegido en el selector del gráfico (número, o null si es «Todos los años»). Lo consumen Umbrales LRTI y Recalcular. */
+  window.JVAnioFiscal = function () { return state.year && state.year !== 'all' ? +state.year : null; };
 
   window.JVGraficoResumenPro = { refrescar: function () { lastSig = ''; ciclo(); } };
 

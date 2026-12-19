@@ -346,7 +346,7 @@
     var U = (NORM.OBLIG_CONT) || { ingresos: 300000, gastos: 240000, capital: 180000 };
     var id = String(cli.ident || '').replace(/\D/g, '');
     var motivos = [];
-    var anioActual = new Date().getFullYear();
+    var anioActual = (typeof window.JVAnioFiscal === 'function' && window.JVAnioFiscal()) || new Date().getFullYear();   /* AÑO FISCAL elegido; null (Todos) = año actual */
     var anioAnt = anioActual - 1;
     if (id.length === 13 && +id[2] >= 6) {
       motivos.push('Sociedad (RUC 3er dígito ≥6): siempre obligada a llevar contabilidad');
@@ -416,7 +416,7 @@
       '<div><b><i class="fas ' + icon + ' mr-1"></i> ' + titulo + '</b>' +
       '<div class="text-[11px] mt-0.5 opacity-80">Umbrales LRTI personas naturales: Ingresos &gt; $300.000 · Gastos &gt; $240.000 · Capital &gt; $180.000 (basta uno). Sociedades: siempre.</div></div>' +
       '<button type="button" class="btn btn-o btn-sm" onclick="renderAlertaObligadoContabilidad()"><i class="fas fa-sync"></i> Recalcular</button></div>' +
-      bar(val.progreso.ingresos, 'Ingresos (año actual + ref.)', val.datos.ingRef, U.ingresos) +
+      bar(val.progreso.ingresos, 'Ingresos (' + (dAct.anio || 'año') + ' + ref.)', val.datos.ingRef, U.ingresos) +
       bar(val.progreso.gastos, 'Costos y gastos negocio', val.datos.gasRef, U.gastos) +
       bar(val.progreso.capital, 'Capital propio estimado', val.datos.capRef, U.capital) +
       '<div class="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3 text-[11px]">' +
@@ -435,6 +435,11 @@
         ? '<div class="mt-2 text-[11px] font-semibold">Acción sugerida: activar módulos contables completos y notificar al cliente. Quien ya llevó contabilidad no puede dejar de llevarla sin autorización del SRI.</div>'
         : '');
   };
+
+  /* Cambio de AÑO FISCAL (Resumen Cliente): recalcula Umbrales LRTI; el botón Recalcular usa el mismo año. */
+  window.addEventListener('jv:anio-fiscal', function () {
+    try { if (typeof activeCli !== 'undefined' && activeCli) window.renderAlertaObligadoContabilidad(); } catch (e) { console.warn(e); }
+  });
 
   var _rDash = window.rCliDash;
   window.rCliDash = function () {
