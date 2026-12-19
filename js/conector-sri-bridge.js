@@ -38,11 +38,21 @@
       var res;
       if (l.modo === 'ventas') {
         var inp = document.getElementById('impXmlEmitidos');
-        if (typeof previsualizarXmlVentasSRI !== 'function' || !inp) throw new Error('importador de Ventas no disponible');
+        if (typeof previsualizarXmlVentasSRI !== 'function' || typeof importarXmlVentasSRI !== 'function' || !inp) throw new Error('importador de Ventas no disponible');
         navCli(null, 'cFact');
-        var dt = new DataTransfer(); v.ok.forEach(function (f) { dt.items.add(f); }); inp.files = dt.files;
-        await previsualizarXmlVentasSRI();
-        res = v.ok.length + ' XML en vista previa de Ventas: confirme el registro.';
+        /* Destino automático: con clave de 49 dígitos y total > $0 se importa directo; $0.00 queda en vista previa; claves ya registradas se omiten. */
+        var yaReg = JSON.stringify((c.contData && c.contData.ventas) || []);
+        var auto = l.destino !== 'manual', directos = [], cero = [], dup = 0, vistosLote = {};
+        for (var i = 0; i < v.ok.length; i++) {
+          var f = v.ok[i], k = f.name.slice(0, -4), tot = parseFloat(tag(decod(await f.text()), 'importeTotal'));
+          if (yaReg.indexOf(k) >= 0 || vistosLote[k]) { dup++; continue; }
+          vistosLote[k] = 1;
+          (auto && /^\d{49}$/.test(k) && tot > 0 ? directos : cero).push(f);
+        }
+        var poner = function (a) { var dt = new DataTransfer(); a.forEach(function (x) { dt.items.add(x); }); inp.files = dt.files; };
+        if (directos.length) { poner(directos); await importarXmlVentasSRI(true); }
+        if (cero.length) { poner(cero); await previsualizarXmlVentasSRI(); }
+        res = directos.length + ' factura(s) importadas directo' + (cero.length ? ' · ' + cero.length + ' en vista previa ($0.00 o modo manual)' : '') + (dup ? ' · ' + dup + ' duplicada(s) omitida(s)' : '');
       } else {
         if (typeof importarXmlFacturasRecibidas !== 'function') throw new Error('importador de Compras no disponible');
         navCli(null, 'cComp');

@@ -10,6 +10,30 @@ function clOf(g){
   return g.clasificacion||(g.gastoPersonal?'PERSONAL':'REVISAR');
 }
 
+// Aprendizaje por cliente + RUC emisor desde la clasificación MANUAL (v2.2)
+// Comercios mixtos (supermercados): NUNCA enseñan reglas, para que una compra puntual no marque como Personal futuras compras de insumos.
+var MIXTOS_NO_APRENDER=['supermaxi','megamaxi','corporacion favorita','tuti','tiendas tuti','ttde','tia','tiendas industriales asociadas','aki','akipi','mi comisariato','el rosado'];
+var RUCS_MIXTOS_NO_APRENDER=['0993133669001','0993152161001']; // Tuti (TTDE) + Tuti RUC real
+function esMixtoNoAprender(g){
+  var n=' '+String(g&&g.prov||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim()+' ';
+  if(RUCS_MIXTOS_NO_APRENDER.indexOf(String(g&&g.provIdent||'').replace(/\D/g,''))>=0)return true;
+  return MIXTOS_NO_APRENDER.some(function(k){return n.indexOf(' '+k+' ')>=0});
+}
+function aprenderDe(g){
+  try{
+    if(window.__JV_SIN_APRENDER||!g||!g.provIdent)return;
+    if(esMixtoNoAprender(g))return;
+    var C=window.JAVTEFA_CLASIFICADOR;if(!C||typeof C.aprenderProveedor!=='function')return;
+    var cl=clOf(g),cod=null;
+    if(cl==='NEGOCIO')cod='GIRO_NEGOCIO';
+    else if(cl==='PERSONAL'&&g.catPersonal)cod=g.catPersonal;   // Personal se aprende cuando ya tiene categoría
+    if(!cod)return;
+    (C.estadoReglas().cargado?Promise.resolve(true):C.cargarReglas()).then(function(ok){
+      if(ok)C.aprenderProveedor(g.provIdent,{clasificacion:cl,rubro:cod,prov:g.prov,origen:'MANUAL_NATIVO'});
+    });
+  }catch(e){console.warn('aprenderDe',e)}
+}
+
 // Clasificación con impacto contable
 window.setClasifCompra=function(id,val){
   if(!activeCli)return;
@@ -26,6 +50,7 @@ window.setClasifCompra=function(id,val){
   }else{
     g.gastoPersonal=false;
   }
+  if(val==='NEGOCIO'||val==='PERSONAL')aprenderDe(g);
   bit('Clasificó compra',(g.num||'')+' → '+val);
   sv();rCompras();
 };
@@ -36,7 +61,7 @@ window.setCatCompra=function(id,v){
   if(!g)return;
   g.catPersonal=v||null;
   if(v){
-    g.clasificacion='PERSONAL';g.gastoPersonal=true;g.tipoGasto='Gasto Personal SRI';
+    g.clasificacion='PERSONAL';g.gastoPersonal=true;g.tipoGasto='Gasto Personal SRI';aprenderDe(g);
     try{if(typeof quitarAsientoCompra==='function')quitarAsientoCompra(g)}catch(e){}
   }
   sv();rCompras();
@@ -86,6 +111,126 @@ function selCat(g){
   }).join('');
   return '<select class="inp text-xs bg-amber-50" style="min-width:120px" onchange="setCatCompra('+g.id+',this.value)">'+opts+'</select>';
 }
+
+/* ===== Reclasificación en lote por proveedor (v2.2) ===== */
+var LOTE_CAT={ALIMENTACION:'Alimentación',SALUD:'Salud',VESTIMENTA:'Vestimenta',VIVIENDA:'Vivienda',EDUCACION:'Educación',OTROS:'Otros (sin categoría)'};
+function escL(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function c100(x){return Math.round((+x||0)*100)}
+/* El botón «Reclasificar en lote» ahora es fijo en index.html (#btnReclasLote); ya no se inyecta por JS. */
+function gruposProveedor(){ // respeta el rango de fechas visible en Compras
+  var desde=(document.getElementById('gFDesde')||{}).value||'',hasta=(document.getElementById('gFHasta')||{}).value||'',m={};
+  (activeCli.contData.compras||[]).forEach(function(g){
+    if(desde&&g.fecha<desde)return;if(hasta&&g.fecha>hasta)return;
+    var ruc=String(g.provIdent||'').replace(/\D/g,''),k=ruc||('N:'+String(g.prov||'').toLowerCase().trim()),c=clOf(g);
+    var o=m[k]||(m[k]={ruc:ruc,prov:g.prov||'(sin nombre)',n:0,tot:0,cl:{},ids:[]});
+    o.n++;o.tot+=c100(g.total);o.cl[c]=(o.cl[c]||0)+1;o.ids.push(g.id);
+  });
+  return Object.keys(m).map(function(k){return m[k]}).sort(function(a,b){return b.tot-a.tot});
+}
+function txtCl(o){
+  var N={NEGOCIO:'Negocio',PERSONAL:'Personal',REVISAR:'Por verificar'};
+  return Object.keys(o.cl).map(function(k){return (N[k]||k)+' '+o.cl[k]}).join(' · ');
+}
+function refrescarResumenCliente(){
+  try{if(window.JVGraficoResumenPro&&typeof window.JVGraficoResumenPro.refrescar==='function')window.JVGraficoResumenPro.refrescar()}catch(e){}
+  try{window.dispatchEvent(new CustomEvent('javtefa:compras-reclasificadas',{detail:{cliente:activeCli&&activeCli.id}}))}catch(e){}
+}
+function ejecutarLote(gr,sels,regla){
+  var cd=activeCli.contData,res={fact:0,prov:0,omit:0,err:[]},a0=(cd.asientos||[]).length,aprender=[];
+  var user=(typeof curUser!=='undefined'&&curUser)?String(curUser):'sistema';
+  sels.forEach(function(s){
+    var o=gr[s.i],hecho=0,personal=s.dest==='PERSONAL',otros=personal&&s.cat==='OTROS';
+    var catErp=personal&&!otros?s.cat:null;
+    var rubro=personal?(otros?'OTROS_PERSONAL':s.cat):(s.dest==='NEGOCIO'?'GIRO_NEGOCIO':'NO_DEDUCIBLE');
+    o.ids.forEach(function(id){
+      var g=cd.compras.find(function(x){return String(x.id)===String(id)});if(!g)return;
+      if(clOf(g)===s.dest&&(!personal||(g.catPersonal||null)===catErp)){res.omit++;return}
+      try{ // 1) revertir asiento vinculado ANTES de tocar la compra; si falla, la factura queda intacta
+        if(typeof quitarAsientoCompra==='function'&&quitarAsientoCompra(g)===false)throw new Error('reversión rechazada');
+      }catch(e){res.err.push((g.num||g.id)+': '+(e.message||e));return}
+      g.clasificacion=s.dest;g.motivoRev='';
+      if(s.dest==='NEGOCIO'){
+        g.gastoPersonal=false;g.catPersonal=null;if((g.tipoGasto||'').indexOf('Personal')>=0)g.tipoGasto='Gasto Operativo';
+        try{if(typeof contabilizarCompra==='function')contabilizarCompra(g)}catch(e){res.err.push((g.num||g.id)+': quedó SIN asiento ('+(e.message||e)+')')}
+      }else if(personal){g.gastoPersonal=true;g.tipoGasto='Gasto Personal SRI';g.catPersonal=catErp}
+      else{g.gastoPersonal=false;g.catPersonal=null}
+      var prev=g.clasifV2||{},vinc=(prev.relacion==='TITULAR'||prev.relacion==='CARGA')&&prev.perfil!=='CONSUMIDOR_FINAL';
+      var ded=s.dest==='NEGOCIO'?false:(personal&&!otros?(prev.deducibleGP===false?false:(vinc?true:null)):null); // Otros / Por verificar: por validar, fuera del anexo
+      g.catPersonalV2=personal?rubro:null;
+      g.clasifV2={rubro:rubro,perfil:prev.perfil||'MANUAL',relacion:prev.relacion||'MANUAL',receptorId:prev.receptorId||null,confianza:1,deducibleGP:ded,desglose:null,origen:'LOTE',version:'lote-1'};
+      (g.clasifHistorialV2=g.clasifHistorialV2||[]).push({fecha:new Date().toISOString(),usuario:user,rubro:rubro,clasificacion:s.dest,origen:'LOTE'});
+      hecho++;
+    });
+    res.fact+=hecho;if(hecho){res.prov++;bit('Reclasificación en lote',o.prov+' ('+(o.ruc||'s/RUC')+') · '+hecho+' factura(s) → '+s.dest+(personal?' · '+rubro:''))}
+    if(regla&&(o.ruc.length===13||o.ruc.length===10))aprender.push({ruc:o.ruc,prov:o.prov,clasificacion:s.dest,rubro:rubro});
+  });
+  res.asientos=[a0,(cd.asientos||[]).length];
+  sv();rCompras();refrescarResumenCliente();
+  var C=window.JAVTEFA_CLASIFICADOR;
+  if(aprender.length&&C&&typeof C.aprenderProveedor==='function'){
+    (C.estadoReglas().cargado?Promise.resolve(true):C.cargarReglas()).then(function(ok){
+      if(!ok){toast('Reglas del clasificador no cargadas: no se guardó la regla automática',true);return}
+      var n=0;aprender.forEach(function(r){var x=C.aprenderProveedor(r.ruc,{clasificacion:r.clasificacion,rubro:r.rubro,prov:r.prov,origen:'LOTE'});if(x&&x.ok)n++;else console.warn('regla no guardada',r.ruc,x&&x.motivo)});
+      toast('Reglas automáticas guardadas: '+n+' de '+aprender.length);
+    });
+  }
+  return res;
+}
+window.abrirReclasLote=function(){
+  if(!activeCli){toast('Seleccione un cliente',true);return}
+  var old=document.getElementById('modalReclasLote');if(old)old.remove();
+  var gr=gruposProveedor();
+  var catOpts=Object.keys(LOTE_CAT).map(function(k){return '<option value="'+k+'">'+LOTE_CAT[k]+'</option>'}).join('');
+  var rows=gr.map(function(o,i){
+    return '<tr data-i="'+i+'" data-s="'+escL((o.prov+' '+o.ruc).toLowerCase())+'">'+
+      '<td class="text-xs">'+escL(o.prov)+'</td><td class="text-xs font-mono">'+(escL(o.ruc)||'—')+'</td>'+
+      '<td class="text-xs text-right">'+o.n+'</td><td class="text-xs text-right font-semibold">'+fM(o.tot/100)+'</td>'+
+      '<td class="text-xs">'+escL(txtCl(o))+'</td>'+
+      '<td><select class="inp text-xs lt-dest"><option value="">— sin cambio —</option><option value="PERSONAL">Gasto personal</option><option value="REVISAR">Por verificar</option><option value="NEGOCIO">Negocio (contabilidad)</option></select></td>'+
+      '<td><select class="inp text-xs bg-amber-50 lt-cat hidden">'+catOpts+'</select></td></tr>';
+  }).join('')||'<tr><td colspan="7" class="text-slate-400 text-sm">Sin compras en el rango de fechas</td></tr>';
+  document.body.insertAdjacentHTML('beforeend',
+  '<div class="fixed inset-0 z-50 flex items-center justify-center p-3" style="background:rgba(15,23,42,.6)" id="modalReclasLote">'+
+    '<div class="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[94vh] overflow-auto" id="rlBox">'+
+      '<div class="px-5 pt-5 pb-3 border-b border-slate-100"><div class="flex justify-between items-start gap-3"><div>'+
+        '<h3 class="text-lg font-extrabold text-navy-900">⚡ Reclasificar en lote por proveedor</h3>'+
+        '<p class="text-xs text-slate-500 mt-1">Cliente: <b>'+escL(activeCli.nombre||activeCli.razonSocial||'')+'</b>. Pasar a Personal o Por verificar revierte el asiento vinculado; volver a Negocio lo contabiliza. Ninguna factura se elimina.</p></div>'+
+        '<button type="button" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500" id="rlX"><i class="fas fa-times"></i></button></div>'+
+        '<input type="text" id="rlBus" class="inp text-xs mt-2" placeholder="Buscar proveedor o RUC…"></div>'+
+      '<div class="px-5 py-3 overflow-auto"><table class="w-full text-xs"><thead><tr class="bg-slate-50 text-slate-500 text-[10px] uppercase"><th class="p-2 text-left">Proveedor</th><th class="p-2 text-left">RUC emisor</th><th class="p-2 text-right">Cant.</th><th class="p-2 text-right">Total</th><th class="p-2 text-left">Clasificación actual</th><th class="p-2 text-left">Pasar a</th><th class="p-2 text-left">Categoría</th></tr></thead><tbody id="rlT">'+rows+'</tbody></table></div>'+
+      '<div class="px-5 pb-5 flex flex-wrap items-center gap-3">'+
+        '<label class="text-xs"><input type="checkbox" id="rlRegla" checked> Guardar regla automática para este cliente/proveedor</label>'+
+        '<span class="flex-1"></span><button type="button" class="btn btn-o btn-sm" id="rlCan">Cancelar</button>'+
+        '<button type="button" class="btn btn-n btn-sm" id="rlOk"><i class="fas fa-check"></i> Confirmar reclasificación</button></div>'+
+    '</div></div>');
+  var M=document.getElementById('modalReclasLote'),T=document.getElementById('rlT');
+  function cerrar(){M.remove()}
+  document.getElementById('rlX').onclick=cerrar;document.getElementById('rlCan').onclick=cerrar;
+  M.addEventListener('click',function(e){if(e.target===M)cerrar()});
+  document.getElementById('rlBus').addEventListener('input',function(){
+    var q=this.value.toLowerCase().trim();
+    Array.prototype.forEach.call(T.querySelectorAll('tr[data-i]'),function(tr){tr.style.display=!q||tr.getAttribute('data-s').indexOf(q)>=0?'':'none'});
+  });
+  T.addEventListener('change',function(e){
+    if(!e.target.classList.contains('lt-dest'))return;
+    e.target.closest('tr').querySelector('.lt-cat').classList.toggle('hidden',e.target.value!=='PERSONAL');
+  });
+  document.getElementById('rlOk').onclick=function(){
+    var sels=[],nf=0;
+    Array.prototype.forEach.call(T.querySelectorAll('tr[data-i]'),function(tr){
+      var d=tr.querySelector('.lt-dest').value;if(!d)return;
+      var i=+tr.getAttribute('data-i');sels.push({i:i,dest:d,cat:tr.querySelector('.lt-cat').value});nf+=gr[i].n;
+    });
+    if(!sels.length){toast('Elija al menos un proveedor y su destino',true);return}
+    if(!confirm('¿Reclasificar '+sels.length+' proveedor(es) / hasta '+nf+' factura(s)?\nSe ajustarán los asientos vinculados; no se elimina ningún comprobante.'))return;
+    var r=ejecutarLote(gr,sels,document.getElementById('rlRegla').checked);
+    document.getElementById('rlBox').innerHTML='<div class="p-5 text-sm"><h3 class="font-extrabold text-navy-900 mb-2">Reclasificación terminada</h3>'+
+      '<p>Proveedores: <b>'+r.prov+'</b> · Facturas cambiadas: <b>'+r.fact+'</b> · Ya estaban en destino: <b>'+r.omit+'</b></p>'+
+      '<p>Asientos en el libro: '+r.asientos[0]+' → '+r.asientos[1]+'</p>'+
+      (r.err.length?'<p class="mt-2 text-red-700 font-bold">Con observaciones ('+r.err.length+'):</p><ul class="text-xs text-red-700 list-disc pl-5">'+r.err.slice(0,15).map(function(x){return '<li>'+escL(x)+'</li>'}).join('')+'</ul>':'')+
+      '<button type="button" class="btn btn-n btn-sm mt-3" onclick="document.getElementById(\'modalReclasLote\').remove()">Cerrar</button></div>';
+  };
+};
 
 window.rCompras=function(){
   if(!activeCli)return;

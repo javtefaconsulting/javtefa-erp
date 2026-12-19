@@ -233,7 +233,7 @@
   }
   function derivarERP(cod) { var r = rubro(cod); return !r ? 'REVISAR' : r.tipo === 'PERSONAL' ? 'PERSONAL' : r.tipo === 'NEGOCIO' ? 'NEGOCIO' : 'REVISAR'; }
 
-  function clasificar(rec, ctx) {
+  function clasificarBase(rec, ctx) {
     if (!REGLAS) throw new Error('Reglas no cargadas: ejecute cargarReglas() primero');
     var U = REGLAS.umbrales, pr = perfilReceptor(rec.idReceptor, ctx), mot = [], d = desglosar(rec);
     var res = { perfil: pr.perfil, relacion: pr.relacion, receptorId: digits(rec.idReceptor), rubro: 'SIN_RUBRO', rubroNombre: '', confianza: 0, clasificacionERP: 'REVISAR', tipoGastoSugerido: 'Gasto Operativo', catPersonalERP: null, catPersonalV2: null,
@@ -269,6 +269,102 @@
     if (rec.requiereRevision) { res.clasificacionERP = 'REVISAR'; res.requiereAjuste = true; mot.push('Origen RIDE sin XML: revisión manual obligatoria'); }
     var rr = rubro(res.rubro); if (rr && rr.nota) mot.push(rr.nota);
     if (res.clasificacionERP === 'PERSONAL') { res.tipoGastoSugerido = 'Gasto Personal SRI'; if (rr) { res.catPersonalERP = rr.erp_cat || null; res.catPersonalV2 = rr.codigo; } }
+    return res;
+  }
+
+  /* ===== v2.2 · JERARQUÍA: 1) Aprendizaje cliente+RUC emisor · 2) Coherencia con giro · 3) reglas base ===== */
+  function cliCtx(ctx) { return (ctx && ctx.cliente) || clienteActivo(); }
+  function almacenAprendizaje(cli, crear) {
+    var cd = cli && cli.contData; if (!cd) return null;
+    if (!cd.clasifAprendizajeV2 && crear) cd.clasifAprendizajeV2 = {}; // por cliente: aislamiento natural, sin localStorage
+    return cd.clasifAprendizajeV2 || null;
+  }
+  function aprendizajeDe(rucEmisor, cli) {
+    var A = REGLAS && REGLAS.aprendizaje; if (!A || A.activo === false) return null;
+    var alm = almacenAprendizaje(cli || clienteActivo(), false), e = alm && alm[digits(rucEmisor)];
+    return e && e.activa !== false ? e : null;
+  }
+  function aprenderProveedor(rucEmisor, datos) {
+    var A = REGLAS && REGLAS.aprendizaje; if (!A || A.activo === false) return { ok: false, motivo: 'Aprendizaje desactivado o reglas no cargadas' };
+    var ais = verificarAislamiento(); if (!ais.ok) return { ok: false, motivo: ais.motivo };
+    var ruc = digits(rucEmisor), cl = datos && datos.clasificacion, cod = datos && datos.rubro, r = rubro(cod);
+    if (ruc.length !== 13 && ruc.length !== 10) return { ok: false, motivo: 'RUC emisor inválido' };
+    if (A.clasificaciones_validas.indexOf(cl) < 0) return { ok: false, motivo: 'Clasificación inválida: ' + cl };
+    if (!r) return { ok: false, motivo: 'Rubro inválido: ' + cod };
+    if ((cl === 'PERSONAL' && r.tipo !== 'PERSONAL') || (cl === 'NEGOCIO' && r.tipo !== 'NEGOCIO')) return { ok: false, motivo: 'Rubro ' + cod + ' no corresponde a ' + cl };
+    var alm = almacenAprendizaje(clienteActivo(), true); if (!alm) return { ok: false, motivo: 'Cliente sin contData' };
+    var ahora = new Date().toISOString(), reg = alm[ruc] || { ruc: ruc, creado: ahora, historial: [] };
+    reg.prov = datos.prov || reg.prov || ''; reg.clasificacion = cl; reg.rubro = cod; reg.activa = true; reg.actualizado = ahora; reg.usuario = usuario();
+    reg.historial.push({ fecha: ahora, usuario: usuario(), clasificacion: cl, rubro: cod, origen: datos.origen || 'MANUAL' }); // solo-anexar
+    alm[ruc] = reg;
+    bitS('Clasificador v2: regla aprendida ' + mask(ruc) + ' → ' + cl + '/' + cod);
+    try { if (typeof sv === 'function') sv(); } catch (e) {}
+    return { ok: true, regla: reg };
+  }
+  function desactivarAprendizaje(rucEmisor) { // no borra: marca inactiva y deja historial
+    var alm = almacenAprendizaje(clienteActivo(), false), reg = alm && alm[digits(rucEmisor)];
+    if (!reg) return { ok: false, motivo: 'No existe regla' };
+    reg.activa = false; reg.historial.push({ fecha: new Date().toISOString(), usuario: usuario(), clasificacion: 'DESACTIVADA', rubro: reg.rubro, origen: 'MANUAL' });
+    bitS('Clasificador v2: regla desactivada ' + mask(rucEmisor)); try { if (typeof sv === 'function') sv(); } catch (e) {}
+    return { ok: true };
+  }
+  function listarAprendizaje() { var alm = almacenAprendizaje(clienteActivo(), false) || {}; return Object.keys(alm).map(function (k) { return alm[k]; }); }
+
+  function cgPrep() {
+    var CG = REGLAS && REGLAS.coherencia_giro; if (!CG || CG.activo === false) return null;
+    if (REGLAS._cg) return REGLAS._cg;
+    REGLAS._cg = (CG.perfiles || []).map(function (p) {
+      var sm = p.supermercado_mixto || {}, cp = p.comida_preparada || {};
+      return { src: p, giros: (p.giros || []).map(norm).filter(Boolean), comida: (cp.palabras || []).map(norm).filter(Boolean), rucs: (cp.rucs || []).map(digits).filter(Boolean), mix: (sm.palabras || []).map(norm).filter(Boolean), mixRucs: (sm.rucs || []).map(digits).filter(Boolean) };
+    });
+    return REGLAS._cg;
+  }
+  function perfilGiro(cli) {
+    var P = cgPrep(); if (!P || !cli) return null;
+    var cd = cli.contData || {}, campos = REGLAS.coherencia_giro.campos_giro_cliente || [];
+    var g = norm(campos.map(function (k) { return cli[k] || cd[k] || ''; }).join(' ')); if (!g) return null;
+    for (var i = 0; i < P.length; i++) for (var j = 0; j < P[i].giros.length; j++) if (g.indexOf(P[i].giros[j]) >= 0) return P[i];
+    return null;
+  }
+  function marcarPersonal(res, cod, conf, origen, motivo) {
+    var r = rubro(cod); if (!r) return;
+    res.rubro = cod; res.rubroNombre = r.nombre; res.clasificacionERP = 'PERSONAL'; res.tipoGastoSugerido = 'Gasto Personal SRI';
+    res.catPersonalERP = r.erp_cat || null; res.catPersonalV2 = r.codigo; res.deducibleGP = r.sin_anexo ? null : true; res.confianza = conf; res.origen = origen; res.requiereAjuste = false; res.motivos.push(motivo);
+  }
+  function aplicarAprendizaje(res, ap) {
+    var r = rubro(ap.rubro); if (!r) return false;
+    var m = 'Heredada de regla aprendida (cliente + RUC emisor ' + mask(ap.ruc) + ') → ' + ap.clasificacion + '/' + ap.rubro;
+    if (ap.clasificacion === 'PERSONAL') { marcarPersonal(res, ap.rubro, 1, 'APRENDIDO', m); return true; }
+    res.rubro = ap.rubro; res.rubroNombre = r.nombre; res.clasificacionERP = ap.clasificacion; res.tipoGastoSugerido = 'Gasto Operativo';
+    res.catPersonalERP = null; res.catPersonalV2 = null; res.deducibleGP = ap.clasificacion === 'NEGOCIO' ? false : null;
+    res.confianza = 1; res.origen = 'APRENDIDO'; res.requiereAjuste = ap.clasificacion === 'REVISAR'; res.motivos.push(m); return true;
+  }
+  function coherenciaGiro(rec, cli, res) {
+    var P = perfilGiro(cli); if (!P || res.perfil !== 'RUC') return false;
+    var s = P.src, tot = +rec.total || 0, tn = norm([rec.prov].concat((rec.lineas || []).map(function (l) { return l.nom; })).join(' '));
+    if ((P.mix.length && puntos(tn, P.mix) > 0) || P.mixRucs.indexOf(digits(rec.provIdent)) >= 0) { // supermercado / comercio mixto
+      var sm = s.supermercado_mixto || {}, bajo = tot < (+sm.monto_max || 0);
+      if ((bajo ? sm.bajo_monto : sm.sobre_monto) !== 'REVISAR') return false;
+      res.clasificacionERP = 'REVISAR'; res.tipoGastoSugerido = 'Gasto Operativo'; res.catPersonalERP = null; res.catPersonalV2 = null; res.deducibleGP = null;
+      res.confianza = Math.min(res.confianza, 0.4); res.requiereAjuste = true; res.origen = 'GIRO';
+      res.motivos.push('Giro ' + s.id + ': comercio mixto' + (bajo ? ' con monto < ' + sm.monto_max : '') + ' → Por verificar'); return true;
+    }
+    if (res.clasificacionERP !== 'REVISAR') return false; // respeta lo que ya decidió la regla base (PERSONAL/NEGOCIO)
+    var cp = s.comida_preparada || {}, cod = null, sub = 0;
+    if ((P.comida.length && puntos(tn, P.comida) > 0) || P.rucs.indexOf(digits(rec.provIdent)) >= 0) cod = cp.rubro || 'ALIMENTACION';
+    else {
+      res.desglose.forEach(function (d) { sub += +d.importe; });
+      res.desglose.forEach(function (d) { if (!cod && d.pts > 0 && sub > 0 && (s.rubros_consumo_personal || []).indexOf(d.rubro) >= 0 && +d.importe / sub >= REGLAS.umbrales.dominancia_minima) cod = d.rubro; });
+    }
+    if (!cod) return false;
+    marcarPersonal(res, cod, +s.confianza_asignada || 0.8, 'GIRO', 'Giro ' + s.id + ': consumo personal típico (' + cod + ') facturado con RUC'); return true;
+  }
+  function clasificar(rec, ctx) { // envoltorio: aprendizaje > giro > reglas base. Nunca altera Consumidor Final / receptor ajeno / RIDE
+    var res = clasificarBase(rec, ctx), cli = cliCtx(ctx);
+    if (rec.requiereRevision || ['CEDULA', 'RUC'].indexOf(res.perfil) < 0 || ['TITULAR', 'CARGA'].indexOf(res.relacion) < 0 || res.rubro === 'NO_DEDUCIBLE') return res;
+    var ap = aprendizajeDe(rec.provIdent, cli);
+    if (ap && aplicarAprendizaje(res, ap)) return res;
+    coherenciaGiro(rec, cli, res);
     return res;
   }
 
@@ -366,7 +462,7 @@
     c.clasificacionERP = cambio.clasificacion && ['PERSONAL', 'NEGOCIO', 'REVISAR'].indexOf(cambio.clasificacion) >= 0 ? cambio.clasificacion : derivarERP(cod);
     c.catPersonalERP = c.clasificacionERP === 'PERSONAL' ? (r.erp_cat || null) : null; c.catPersonalV2 = c.clasificacionERP === 'PERSONAL' ? r.codigo : null;
     c.tipoGastoSugerido = c.clasificacionERP === 'PERSONAL' ? 'Gasto Personal SRI' : 'Gasto Operativo';
-    c.deducibleGP = (c.perfil === 'CONSUMIDOR_FINAL' || c.perfil === 'SIN_IDENTIFICAR' || c.perfil === 'OTRO_ID' || c.relacion === 'TERCERO') ? false : (r.tipo === 'PERSONAL');
+    c.deducibleGP = (c.perfil === 'CONSUMIDOR_FINAL' || c.perfil === 'SIN_IDENTIFICAR' || c.perfil === 'OTRO_ID' || c.relacion === 'TERCERO') ? false : (r.sin_anexo ? null : r.tipo === 'PERSONAL');
     c.motivos.push('Ajuste manual por ' + usuario() + ': ' + antes + ' → ' + cod + (c.deducibleGP === false && r.tipo === 'PERSONAL' ? ' (ADVERTENCIA: perfil del receptor no sustenta gasto personal)' : ''));
     bitS('Clasificador v2: ajuste manual ' + (it.rec.num || '') + ' · ' + mask(it.rec.provIdent) + ' · ' + antes + '→' + cod);
     return { ok: true };
@@ -376,21 +472,25 @@
   function aplicarAlRegistro(id, c, origen) {
     if (typeof activeCli === 'undefined' || !activeCli) return false;
     var g = activeCli.contData.compras.filter(function (x) { return String(x.id) === String(id); })[0]; if (!g) return false;
-    if (typeof setClasifCompra === 'function') setClasifCompra(id, c.clasificacionERP);
-    if (c.clasificacionERP === 'PERSONAL' && c.catPersonalERP && typeof setCatCompra === 'function') setCatCompra(id, c.catPersonalERP);
+    root.__JV_SIN_APRENDER = true; // la importación automática NO enseña reglas
+    try {
+      if (typeof setClasifCompra === 'function') setClasifCompra(id, c.clasificacionERP);
+      if (c.clasificacionERP === 'PERSONAL' && c.catPersonalERP && typeof setCatCompra === 'function') setCatCompra(id, c.catPersonalERP);
+    } finally { root.__JV_SIN_APRENDER = false; }
     g.catPersonalV2 = c.clasificacionERP === 'PERSONAL' ? c.catPersonalV2 : null;
     var prev = g.clasifV2 || {}, man = c.perfil === 'MANUAL', rr = rubro(c.rubro), vinc = (prev.relacion === 'TITULAR' || prev.relacion === 'CARGA') && prev.perfil !== 'CONSUMIDOR_FINAL';
-    var ded = c.deducibleGP != null ? c.deducibleGP : (rr && rr.tipo === 'PERSONAL' ? (prev.deducibleGP === false ? false : (vinc ? true : null)) : false); // null = por validar (no entra al anexo)
+    var ded = c.deducibleGP != null ? c.deducibleGP : (rr && rr.sin_anexo ? null : (rr && rr.tipo === 'PERSONAL' ? (prev.deducibleGP === false ? false : (vinc ? true : null)) : false)); // null = por validar (no entra al anexo)
     g.clasifV2 = { rubro: c.rubro, perfil: man ? (prev.perfil || 'MANUAL') : c.perfil, relacion: man ? (prev.relacion || 'MANUAL') : c.relacion, receptorId: c.receptorId || prev.receptorId || null, confianza: c.confianza, deducibleGP: ded, desglose: c.origen === 'MANUAL' ? null : (c.desglose || null), origen: origen || c.origen, version: VERSION };
     (g.clasifHistorialV2 = g.clasifHistorialV2 || []).push({ fecha: new Date().toISOString(), usuario: usuario(), rubro: c.rubro, clasificacion: c.clasificacionERP, origen: origen || c.origen }); // solo-anexar
     return true;
   }
-  function ajustarCompra(id, codRubro) { // reclasificar compra ya importada (manual)
+  function ajustarCompra(id, codRubro, opts) { // reclasificar compra ya importada (manual)
     if (!REGLAS || !rubro(codRubro)) return { ok: false, motivo: 'Rubro inválido o reglas no cargadas' };
     var ais = verificarAislamiento(); if (!ais.ok) return { ok: false, motivo: ais.motivo };
     var r = rubro(codRubro), er = derivarERP(codRubro);
     var c = { rubro: codRubro, perfil: 'MANUAL', relacion: 'MANUAL', confianza: 1, deducibleGP: null, origen: 'MANUAL', clasificacionERP: er, catPersonalERP: er === 'PERSONAL' ? (r.erp_cat || null) : null, catPersonalV2: er === 'PERSONAL' ? r.codigo : null };
     var ok = aplicarAlRegistro(id, c, 'MANUAL'); if (ok) { bitS('Clasificador v2: reclasificación manual compra ' + id + ' → ' + codRubro); try { if (typeof sv === 'function') sv(); if (typeof rCompras === 'function') rCompras(); } catch (e) {} }
+    if (ok && opts && opts.aprender === true) { var gA = comprasDe().filter(function (x) { return String(x.id) === String(id); })[0]; if (gA) aprenderProveedor(gA.provIdent, { clasificacion: er, rubro: codRubro, prov: gA.prov || gA.proveedor, origen: 'MANUAL' }); }
     return { ok: ok };
   }
   function confirmarLote(lote, opciones) {
@@ -455,6 +555,7 @@
     parseXml: parseXml, parseTxt: parseTxt, parseRideTexto: parseRideTexto, perfilReceptor: perfilReceptor, clasificar: clasificar,
     verificarAislamiento: verificarAislamiento, ctxPorDefecto: ctxPorDefecto, procesarArchivos: procesarArchivos, ajustarManual: ajustarManual, ajustarCompra: ajustarCompra, confirmarLote: confirmarLote, montarPanel: montarPanel, _repartir: repartir
   };
+  API.aprenderProveedor = aprenderProveedor; API.desactivarAprendizaje = desactivarAprendizaje; API.listarAprendizaje = listarAprendizaje; API.aprendizajeDe = aprendizajeDe;
   root.JAVTEFA_CLASIFICADOR = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

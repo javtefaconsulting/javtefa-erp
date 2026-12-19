@@ -192,6 +192,7 @@
   window.JAVTEFASeguridad = {
     version: VERSION,
     aceptaciones: function () { return leer(K_ACEPTA); },
+    verPolitica: function () { modal(false); },
     cerrarSesion: cerrarSesion
   };
 
