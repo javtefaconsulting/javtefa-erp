@@ -1,0 +1,82 @@
+{
+  "version_reglas": "2026.12.09-v2-borrador",
+  "estado_archivo": "BORRADOR-ENTORNO-PRUEBAS. Diccionarios heuristicos de clasificacion (no son parametros legales). Los topes, canasta basica y rebajas NO se cargan aqui: viven en parametros_sri.json (gastos_personales, hoy PENDIENTE).",
+  "base_legal_a_confrontar": [
+    {"tema": "Rubros de gastos personales (vivienda, educacion, arte y cultura, salud, alimentacion, vestimenta, turismo nacional; mascotas dentro de alimentacion y salud)", "fuente": "Formulario de Proyeccion de Gastos Personales 2026 del SRI (reportado por prensa; fuente secundaria)", "estado": "verificar-texto-oficial"},
+    {"tema": "Turismo: solo establecimientos registrados", "fuente": "Prensa (Primicias); fuente secundaria", "estado": "verificar-texto-oficial"},
+    {"tema": "Sustento con comprobante a nombre del contribuyente/cargas (no Consumidor Final)", "fuente": "Reglamento de Comprobantes de Venta / LORTI; confrontar articulo", "estado": "verificar-texto-oficial"}
+  ],
+  "rubros": [
+    {"codigo": "VIVIENDA", "nombre": "Vivienda", "grupo_formulario": "VIVIENDA", "tipo": "PERSONAL", "erp_cat": "VIVIENDA"},
+    {"codigo": "EDUCACION", "nombre": "Educación", "grupo_formulario": "EDUCACION_ARTE_CULTURA", "tipo": "PERSONAL", "erp_cat": "EDUCACION"},
+    {"codigo": "ARTE_CULTURA", "nombre": "Arte y Cultura", "grupo_formulario": "EDUCACION_ARTE_CULTURA", "tipo": "PERSONAL", "erp_cat": "ARTE_CULTURA", "nota": "El ERP actual (CATS_PERS en modulos-02, 2 listas) aún no muestra este rubro en el selector: setCatCompra lo acepta y se guarda en catPersonal; ampliar CATS_PERS en Fase 2."},
+    {"codigo": "SALUD", "nombre": "Salud", "grupo_formulario": "SALUD", "tipo": "PERSONAL", "erp_cat": "SALUD"},
+    {"codigo": "VESTIMENTA", "nombre": "Vestimenta", "grupo_formulario": "VESTIMENTA", "tipo": "PERSONAL", "erp_cat": "VESTIMENTA"},
+    {"codigo": "ALIMENTACION", "nombre": "Alimentación", "grupo_formulario": "ALIMENTACION", "tipo": "PERSONAL", "erp_cat": "ALIMENTACION"},
+    {"codigo": "TURISMO", "nombre": "Turismo", "grupo_formulario": "TURISMO", "tipo": "PERSONAL", "erp_cat": "TURISMO", "nota": "Solo turismo nacional en establecimientos registrados (verificar)."},
+    {"codigo": "OTROS_PERSONAL", "nombre": "Otros (sin categoría)", "grupo_formulario": null, "tipo": "PERSONAL", "erp_cat": null, "sin_anexo": true, "nota": "Personal sin rubro del formulario SRI: por validar, no entra al anexo."},
+    {"codigo": "GIRO_NEGOCIO", "nombre": "Giro del negocio / actividad económica", "tipo": "NEGOCIO"},
+    {"codigo": "NO_DEDUCIBLE", "nombre": "No deducible / sin sustento", "tipo": "NO_DEDUCIBLE"}
+  ],
+  "umbrales": {
+    "cedula_auto": 0.5,
+    "ruc_personal_auto": 0.7,
+    "dominancia_minima": 0.6,
+    "senal": {"base": 0.5, "por_punto": 0.25}
+  },
+  "ruc_sin_senal": "REVISAR",
+  "bloquear_sin_blindaje": true,
+  "aprendizaje": {
+    "activo": true,
+    "clasificaciones_validas": ["PERSONAL", "NEGOCIO", "REVISAR"]
+  },
+  "coherencia_giro": {
+    "activo": true,
+    "campos_giro_cliente": ["giro", "actividad", "actividadEconomica", "actividad_economica"],
+    "perfiles": [
+      {
+        "id": "RESTAURANTE",
+        "giros": ["restaurante", "restaurant", "comidas", "comida rapida", "cafeteria", "pizzeria", "servicio de alimentos"],
+        "comida_preparada": {
+          "rubro": "ALIMENTACION",
+          "rucs": ["1791415132001"],
+          "palabras": ["int food services", "big box", "combo", "helado", "kfc", "mcdonalds", "burger king", "pizza hut", "little caesars", "papa johns", "subway", "dunkin", "juan valdez", "sweet and coffee", "tropiburger", "hamburguesa", "nuggets", "whopper"]
+        },
+        "rubros_consumo_personal": ["VESTIMENTA", "ARTE_CULTURA", "SALUD"],
+        "confianza_asignada": 0.8,
+        "supermercado_mixto": {
+          "palabras": ["tuti", "tiendas tuti", "ttde", "supermaxi", "megamaxi", "mi comisariato", "santa maria", "akipi", "corporacion favorita", "almacenes tia"],
+          "rucs": ["0993133669001", "0993152161001"],
+          "monto_max": 15,
+          "bajo_monto": "REVISAR",
+          "sobre_monto": "REVISAR"
+        }
+      }
+    ]
+  },
+  "consumidor_final_identificacion_respaldo": "9999999999999",
+  "omitir_tipos": ["retencion", "credito", "debito", "guia"],
+  "txt_columnas": {
+    "ruc": ["ruc_emisor", "ruc emisor", "ruc"],
+    "razon": ["razon_social_emisor", "razon social emisor", "razon social", "emisor", "proveedor"],
+    "tipo": ["comprobante", "tipo_comprobante", "tipo comprobante", "tipo"],
+    "serie": ["serie_comprobante", "serie comprobante", "serie", "numero"],
+    "clave": ["clave_acceso", "clave de acceso", "clave"],
+    "fecha": ["fecha_emision", "fecha emision", "fecha"],
+    "receptor": ["identificacion_receptor", "identificacion receptor", "receptor"],
+    "sinImp": ["valor_sin_impuestos", "valor sin impuestos", "subtotal", "base"],
+    "iva": ["iva"],
+    "total": ["importe_total", "importe total", "valor total", "total"]
+  },
+  "palabras": {
+    "OTROS_PERSONAL": [],
+    "VIVIENDA": ["arriendo", "alquiler de vivienda", "alquiler departamento", "inmobiliaria", "predial", "agua potable", "epmaps", "empresa electrica", "energia electrica", "electricidad", "cnel", "alicuota", "condominio", "interes hipotecario", "hipoteca", "ferreteria", "mantenimiento hogar", "gas licuado", "servicio de internet", "telefonia fija"],
+    "EDUCACION": ["colegio", "unidad educativa", "escuela", "universidad", "instituto", "academia", "matricula", "pension escolar", "pensiones", "utiles escolares", "libreria", "curso", "capacitacion", "maestria", "uniforme escolar", "transporte escolar", "guarderia", "educacion"],
+    "ARTE_CULTURA": ["museo", "teatro", "cine", "cinemark", "supercines", "galeria", "concierto", "danza", "artesania", "artesanias", "artes plasticas", "artes vivas", "libro", "libros", "entrada concierto", "festival"],
+    "SALUD": ["farmacia", "fybeca", "sana sana", "cruz azul", "medicina", "medicinas", "clinica", "hospital", "laboratorio clinico", "laboratorio", "medico", "odontologo", "dental", "optica", "lentes", "veterinaria", "veterinario", "seguro medico", "medicina prepagada", "salud", "terapia", "fisioterapia", "psicologo"],
+    "VESTIMENTA": ["ropa", "calzado", "zapateria", "zapatos", "boutique", "de prati", "etafashion", "sastreria", "confecciones", "textil", "vestimenta", "jeans", "camiseta", "lenceria", "moda", "fashion"],
+    "ALIMENTACION": ["supermercado", "supermaxi", "megamaxi", "mi comisariato", "santa maria", "akipi", "corporacion favorita", "restaurante", "restaurant", "pizza", "pizzeria", "kfc", "mcdonalds", "pollo", "panaderia", "pasteleria", "cafeteria", "cafe", "sushi", "parrilla", "heladeria", "fritada", "almuerzo", "comida", "tienda de abarrotes", "abarrotes", "frutas", "mercado", "carnes", "lacteos", "alimentos"],
+    "TURISMO": ["hotel", "hostal", "hosteria", "resort", "agencia de viajes", "turismo", "tours", "cabanas", "alojamiento", "aerolinea", "boleto aereo", "parque de atracciones", "paquete turistico"],
+    "GIRO_NEGOCIO": ["materia prima", "insumos", "insumo", "mercaderia", "repuestos", "suministros", "servicios profesionales", "honorarios profesionales", "publicidad", "marketing", "hosting", "software", "licencia", "maquinaria", "combustible", "transporte de carga", "embalaje", "etiquetas", "contabilidad", "local comercial", "oficina", "equipos de oficina", "papeleria", "courier", "mantenimiento de equipos"]
+  }
+}

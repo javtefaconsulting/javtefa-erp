@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -1115,6 +1115,7 @@ tailwind.config={theme:{extend:{colors:{navy:{50:'#f0f4f8',100:'#d9e2ec',200:'#b
               </div>
               <button class="btn btn-n btn-sm" onclick="rCompras()"><i class="fas fa-sync"></i> Actualizar consulta</button>
               <button class="btn btn-o btn-sm" onclick="pdfCompras()"><i class="fas fa-file-pdf text-red-500"></i> PDF</button>
+              <button type="button" class="btn btn-g btn-sm" id="btnReclasLote" onclick="window.abrirReclasLote&&window.abrirReclasLote()">⚡ Reclasificar en lote</button>
               <span class="text-xs text-slate-500" id="gCount"></span>
             </div>
             <div class="flex flex-wrap gap-1.5 mb-2 items-center" id="gQuickFilters">
@@ -1190,6 +1191,7 @@ tailwind.config={theme:{extend:{colors:{navy:{50:'#f0f4f8',100:'#d9e2ec',200:'#b
                 </select>
               </div>
               <button class="btn btn-n btn-sm" onclick="rCartera()"><i class="fas fa-sync"></i> Actualizar consulta</button>
+              <button type="button" class="btn btn-o btn-sm" onclick="JAVTEFA_PDF.cartera()"><i class="fas fa-file-pdf text-red-500"></i> PDF cartera</button>
             </div>
             <table class="tbl"><thead><tr><th>Fecha</th><th>Cliente</th><th>N°</th><th>Total</th><th>Cobrado</th><th>Saldo</th><th>Antigüedad</th><th></th></tr></thead><tbody id="carteraTabla"></tbody></table>
           </div>
@@ -2058,6 +2060,7 @@ tailwind.config={theme:{extend:{colors:{navy:{50:'#f0f4f8',100:'#d9e2ec',200:'#b
               </div>
               <button type="button" class="btn btn-g" onclick="descargarATSMes()"><i class="fas fa-download"></i> Generar ATS del mes (XML)</button>
               <button type="button" class="btn btn-o btn-sm" onclick="exportarATS()"><i class="fas fa-file-csv"></i> Exportar apoyo (TXT)</button>
+              <button type="button" class="btn btn-o btn-sm" onclick="JAVTEFA_PDF.ats()"><i class="fas fa-file-pdf text-red-500"></i> PDF resumen ATS</button>
             </div>
             <p id="atsStatus" class="text-xs text-slate-500 mt-2"></p>
           </div>
@@ -2881,7 +2884,7 @@ tailwind.config={theme:{extend:{colors:{navy:{50:'#f0f4f8',100:'#d9e2ec',200:'#b
       </div>
     </main>
   </div>
-  <footer id="jvFooter" class="shrink-0 bg-navy-900 text-slate-400 text-center text-[10px] leading-tight px-3 py-1.5" style="border-top:1px solid rgba(201,162,39,.2);padding-bottom:max(.375rem,env(safe-area-inset-bottom))">© 2026 JAVTEFA CONSULTING · Todos los derechos reservados · Software protegido bajo el COESCCI (Ecuador)</footer>
+  <footer id="jvFooter" class="shrink-0 bg-navy-900 text-slate-400 text-center text-[10px] leading-tight px-3 py-1.5" style="border-top:1px solid rgba(201,162,39,.2);padding-bottom:max(.375rem,env(safe-area-inset-bottom))">© 2026 JAVTEFA CONSULTING · Todos los derechos reservados · Software protegido bajo el COESCCI (Ecuador) · <a href="#" class="underline hover:text-white" onclick="if(window.JAVTEFASeguridad){JAVTEFASeguridad.verPolitica();}return false;">Política de Privacidad y Protección de Datos (LOPDP)</a></footer>
 </div>
 <div class="toast-w" id="tw"></div>
 
@@ -3007,3 +3010,5 @@ h.innerHTML='';M.montarPanel(h)}})();
 <script src="js/sync-nube-chunked.js?v=10.25-1220"></script>
 <script src="js/grafico-resumen-pro.js?v=10.25-1221"></script>
 </html>
+
+
