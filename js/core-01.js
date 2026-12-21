@@ -3941,6 +3941,59 @@ function foOnTipoChange(){
   if(t==='BOMBEROS'&&!ent.value)ent.value='Cuerpo de Bomberos';
   if(t==='SANITARIO'&&!ent.value)ent.value='ARCSA';
 }
+/* Copia física en <Carpeta cliente>/Legalizacion_Permisos (la nube limpia los Base64). Nunca reemplaza un archivo distinto. */
+async function foCarpetaDisco(cli){
+  const A=window.JV_SRI_ARCHIVADOR;
+  const base=A&&A.carpeta?await A.carpeta(cli):null;
+  return base?base.getDirectoryHandle('Legalizacion_Permisos',{create:true}):null;
+}
+function foFecha(d){return d.emision||(d.createdAt||new Date().toISOString()).slice(0,10)}
+async function foCopiarADisco(cli,d,archivos){
+  const con=archivos.filter(a=>a&&a.data);
+  if(!con.length)return;
+  try{
+    const dir=await foCarpetaDisco(cli);
+    if(!dir){toast('Sin copia en disco: vincule la carpeta «DECLARACIONES SRI» y pulse Actualizar en este documento',true);return}
+    const rutas=[];
+    for(const a of con){
+      const bytes=Uint8Array.from(atob(a.data.split(',')[1]),c=>c.charCodeAt(0));
+      const ext=(/\.(pdf|png|jpe?g)$/i.exec(a.name||'')||[0,'pdf'])[1].toLowerCase();
+      for(let i=1;;i++){
+        const n=d.tipo+'_'+foFecha(d)+(i>1?'_'+i:'')+'.'+ext;
+        let prev=null;
+        try{prev=new Uint8Array(await (await (await dir.getFileHandle(n)).getFile()).arrayBuffer())}
+        catch(e){if(e.name!=='NotFoundError')throw e}
+        if(!prev||!prev.length){
+          const w=await (await dir.getFileHandle(n,{create:true})).createWritable();
+          await w.write(bytes);await w.close();
+        }else if(prev.length!==bytes.length||!prev.every((v,k)=>v===bytes[k]))continue;
+        rutas.push(n);break;
+      }
+    }
+    d.disco=con.length<archivos.length?[...new Set([...(d.disco||[]),...rutas])]:rutas;
+    sv();rFormal();
+    toast('Copia en disco: Legalizacion_Permisos/'+rutas.join(', '));
+  }catch(e){toast('No se pudo copiar al disco: '+e.message,true)}
+}
+async function foAbrirDesdeDisco(d,idx){
+  try{
+    const dir=await foCarpetaDisco(activeCli);
+    if(!dir){toast('Vincule la carpeta «DECLARACIONES SRI» para abrir el archivo',true);return}
+    let nombres=d.disco||[];
+    if(!nombres.length){
+      const re=new RegExp('^'+d.tipo+'_'+foFecha(d)+'(_\\d+)?\\.(pdf|png|jpe?g)$','i');
+      for await(const n of dir.keys())if(re.test(n))nombres.push(n);
+      nombres.sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+      idx=nombres.length-1;
+      if(nombres.length>1)toast('Hay '+nombres.length+' archivos de este tipo y fecha: revise que sea el correcto',true);
+    }
+    const n=nombres[idx]||nombres[0];
+    if(!n){toast('No hay copia en Legalizacion_Permisos: vuelva a subir el archivo una vez',true);return}
+    const url=URL.createObjectURL(await (await dir.getFileHandle(n)).getFile());
+    if(!window.open(url,'_blank')){const a=document.createElement('a');a.href=url;a.download=n;a.click()}
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }catch(e){toast('No se pudo abrir desde el disco: '+e.message,true)}
+}
 async function svFormal(){
   if(!activeCli){toast('Seleccione cliente',true);return}
   const tipo=document.getElementById('foTipo').value;
@@ -3967,6 +4020,7 @@ async function svFormal(){
     bit('Editó permiso',(FO_LABELS[tipo]||tipo)+' '+(num||''));
     try{sv()}catch(e){toast('No se pudo guardar',true);return}
     resetFormalForm();rFormal();toast('Documento actualizado');
+    await foCopiarADisco(activeCli,d,archivos);
     return;
   }
   const id=nId(activeCli.contData.formalizacion);
@@ -3979,6 +4033,7 @@ async function svFormal(){
   try{sv()}catch(e){toast('No se pudo guardar (¿archivos muy pesados?)',true);return}
   resetFormalForm();rFormal();
   toast('Documento guardado'+(archivos.length?' · '+archivos.length+' archivo(s)':''));
+  await foCopiarADisco(activeCli,activeCli.contData.formalizacion[activeCli.contData.formalizacion.length-1],archivos);
 }
 function resetFormalForm(){
   const set=(id,v)=>{const e=document.getElementById(id);if(e)e.value=v}
@@ -4039,7 +4094,9 @@ function rFormal(){
     const archs=_archivosDe(d);
     const archBtns=archs.length
       ?`<button type="button" class="btn btn-o btn-sm" onclick="previsualizarFormal(${d.id},0)" title="Vista previa"><i class="fas fa-eye"></i> ${archs.length}</button>`
-      :'<span class="text-slate-400 text-xs">Sin archivo</span>';
+      :(d.disco&&d.disco.length
+        ?d.disco.map((n,i)=>`<button type="button" class="btn btn-o btn-sm" onclick="previsualizarFormal(${d.id},${i})" title="${n}">📁 ${i+1}</button>`).join(' ')
+        :'<span class="text-slate-400 text-xs">Sin archivo</span>');
     return`<tr class="hover:bg-slate-50">
       <td class="text-xs font-semibold">${FO_LABELS[d.tipo]||d.tipo}</td>
       <td class="text-xs font-mono">${d.num||'—'}</td>
@@ -4061,6 +4118,8 @@ function rFormal(){
 function previsualizarFormal(id, idx){
   const d=(activeCli.contData.formalizacion||[]).find(x=>String(x.id)===String(id));
   if(!d){toast('Documento no encontrado',true);return}
+  const enMem=_archivosDe(d)[+idx||0];
+  if(!enMem||!enMem.data){foAbrirDesdeDisco(d,+idx||0);return}
   if(!d.archivos||!d.archivos.length)d.archivos=_archivosDe(d).slice();
   const archs=(d.archivos||[]).filter(Boolean);
   if(!archs.length){toast('Este registro no tiene archivos adjuntos',true);return}

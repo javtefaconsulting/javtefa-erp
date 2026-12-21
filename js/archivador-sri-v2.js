@@ -429,7 +429,12 @@
       vaciar(); /* archiva al instante si hay cliente activo y carpeta autorizada */
     });
   }
-  window.JV_SRI_ARCHIVADOR = { recibirLote: recibirLote };
+  async function carpetaDe(c) { /* carpeta del cliente dentro de la raíz vinculada; null si no hay vínculo o permiso */
+    var h = await idb(); if (!h) return null;
+    if (!(await permitido(h)) && (await h.requestPermission({ mode: 'readwrite' })) !== 'granted') return null;
+    return carpetaCliente(h, c);
+  }
+  window.JV_SRI_ARCHIVADOR = { recibirLote: recibirLote, carpeta: carpetaDe };
   function recogerLotes() { var q = window.__JV_SRI_LOTES; if (q && q.length) q.splice(0).forEach(recibirLote); }
   /* Fase de captura: comprobantes-sri-completos.js detiene la propagación de los lotes 03-07, pero esta escucha corre antes */
   window.addEventListener('message', function (e) {

@@ -296,9 +296,10 @@
 
   /* ---------- vistas ---------- */
   function vF104(c, d, s, L) {
-    var n = netos(d, st.per), R = totRet(s, L, st.per), cfg = s.f104[st.per] || {}, ant = r2(cfg.credAnt || 0);
+    var n = netos(d, st.per), R = totRet(s, L, st.per), cfg = s.f104[st.per] || {}, sinT = sinTransPrevio(c, st.per), ant = sinT && cfg.saldo === 'SRI' ? 0 : r2(cfg.credAnt || 0);
+    var aviso = sinT ? box('⚠️ El período anterior consta declarado sin transacciones ($0.00) en el SRI. El Cas. 615 debe coincidir con el Cas. 617 de la última declaración presentada, salvo sustitutiva.<br><label><b>Saldo anterior a usar:</b> <select class="inp text-xs" data-act="txt" data-grp="f104" data-ctx="' + st.per + '" data-k="saldo">' + opts([['ERP', 'Acumulado ERP'], ['SRI', 'Saldo declarado SRI ($0.00)']], cfg.saldo || 'ERP') + '</select></label>', '#fef3c7') : '';
     var neto = sum(n.V.iva, -n.C.iva, -ant, -R.iva), pag = neto > 0;
-    return h3('Formulario 104 · ' + st.per) +
+    return h3('Formulario 104 · ' + st.per) + aviso +
       tabla(['Concepto', 'Base gravada', 'Base 0%', 'IVA'], [
         ['Ventas netas (401/411)', fm(n.V.base), fm(n.V.base0), fm(n.V.iva)],
         ['Compras netas con derecho a crédito (500/510)', fm(n.C.base), fm(n.C.base0), fm(n.C.iva)]], [1, 2, 3]) +
@@ -337,7 +338,7 @@
   var CFB_MULT = [7, 9, 11, 14, 17, 20];                                 /* tope total de gastos personales en CFB según N° de cargas (0..5+) */
   var RIMPE_TRAMOS = [[20000, 0], [30000, 0.01], [50000, 0.0125], [70000, 0.015], [100000, 0.0175], [200000, 0.0185], [300000, 0.02]];
   var RUBROS_GP = [
-    ['773', 'Educación', /educ|escolar|colegio|universid|matricula|pension|curso|libro/],
+    ['773', 'Educación', /educ|escolar|colegio|universid|matricula|pension|curso|libro|cultura/],
     ['774', 'Salud', /salud|medic|farmac|hospital|clinic|dental|odonto|prepagada/],
     ['775', 'Alimentación', /aliment|supermerc|comida|restaur|viveres/],
     ['776', 'Vivienda', /vivienda|arriendo|alquiler|hipotec|predial|inmueble/],
@@ -386,13 +387,14 @@
     for (i = 1; i < RIMPE_TRAMOS.length; i++) { if (ing <= RIMPE_TRAMOS[i][0]) return r2(ing * RIMPE_TRAMOS[i][1]); }
     return r2(ing * 0.02);
   }
+  function esCF(x) { var v = x.clasifV2 || {}; return v.perfil === 'CONSUMIDOR_FINAL' || digitos(x.idReceptor || v.receptorId) === '9999999999999'; }
   /* Gastos personales del ERP (misma fuente que el AGP) repartidos por rubro del F102. */
   function gpRubros(d, a) {
     var m = {}, otros = 0;
     d.compras.forEach(function (x) {
       if (x.estado === 'ANULADA' || !enP(x.fecha, a)) return;
-      var cl = typeof clasifDe === 'function' ? clasifDe(x) : (x.clasificacion || ''); if (cl !== 'PERSONAL' && !x.gastoPersonal) return;
-      var k = norm(x.tipoGasto || x.rubro || x.categoria || 'otros'), v = x.total != null ? x.total : sum(x.base, x.base0, x.iva), hit = null;
+      var cl = typeof clasifDe === 'function' ? clasifDe(x) : (x.clasificacion || ''); if ((cl !== 'PERSONAL' && !x.gastoPersonal) || esCF(x)) return;
+      var k = norm(x.catPersonal || x.catPersonalV2 || x.tipoGasto || x.rubro || x.categoria || 'otros'), v = x.total != null ? x.total : sum(x.base, x.base0, x.iva), hit = null;
       RUBROS_GP.forEach(function (r) { if (!hit && r[2].test(k)) hit = r[0]; });
       if (hit) m[hit] = sum(m[hit] || 0, v); else otros = sum(otros, v);
     });
@@ -679,8 +681,8 @@
     var a = Y(), g = {}, t = 0;
     d.compras.forEach(function (x) {
       if (x.estado === 'ANULADA' || !enP(x.fecha, a)) return;
-      var cl = typeof clasifDe === 'function' ? clasifDe(x) : (x.clasificacion || ''); if (cl !== 'PERSONAL' && !x.gastoPersonal) return;
-      var k = x.tipoGasto || x.rubro || 'Otros'; var v = x.total != null ? x.total : sum(x.base, x.base0, x.iva); g[k] = sum(g[k] || 0, v); t = sum(t, v);
+      var cl = typeof clasifDe === 'function' ? clasifDe(x) : (x.clasificacion || ''); if ((cl !== 'PERSONAL' && !x.gastoPersonal) || esCF(x)) return;
+      var k = x.catPersonal || x.catPersonalV2 || x.tipoGasto || x.rubro || 'Otros'; var v = x.total != null ? x.total : sum(x.base, x.base0, x.iva); g[k] = sum(g[k] || 0, v); t = sum(t, v);
     });
     return h3('Anexo de Gastos Personales (AGP) · ' + a) + tabla(['Rubro', 'Total gastado'], Object.keys(g).sort().map(function (k) { return [k, fm(g[k])]; }).concat([tot(['Total gastos personales', fm(t)])]), [1]);
   }
@@ -884,6 +886,14 @@
     R.det = recs.filter(function (r) { return r.p ? r.p.y === anio : true; }).sort(function (a, b) { return (a.p ? a.p.m0 : 99) - (b.p ? b.p.m0 : 99) || (a.f || 0) - (b.f || 0); });
     return R;
   }
+  /* ¿La última declaración IVA válida del mes anterior fue SIN TRANSACCIONES CUMPLIDA? */
+  function sinTransPrevio(c, per) {
+    var y = +per.slice(0, 4), m = +per.slice(5, 7) - 2; if (m < 0) { m = 11; y--; }
+    var L = c && c.contData && c.contData.declaracionesSRI; if (!Array.isArray(L)) return false;
+    var rs = L.filter(function (o) { var p = dgPer(o.periodoFiscal); return p && p.y === y && p.m0 <= m && p.m1 >= m && dgObl(o) === 'IVA' && !dgEst(o).noC; })
+      .sort(function (a, b) { return (dgMs(a.fechaDeclaracion) || 0) - (dgMs(b.fechaDeclaracion) || 0); });
+    return !!rs.length && dgEst(rs[rs.length - 1]).sinT;
+  }
   function dgResumen(R) {
     var K = function (col, tit, n, sub) { return '<div style="flex:1 1 150px;min-width:140px;border:1px solid #e3e8ef;border-left:5px solid ' + col + ';border-radius:8px;padding:8px 10px;background:#fff"><div style="font-size:11px;color:#5b6b82;font-weight:600">' + tit + '</div><div style="font-size:22px;font-weight:800;color:#0F294A;line-height:1.2">' + n + '</div><div style="font-size:11px;color:#5b6b82">' + sub + '</div></div>'; };
     return '<div style="display:flex;flex-wrap:wrap;gap:8px">' +
@@ -964,7 +974,10 @@
     dgPintar();
   }
   window.addEventListener('jv:declaraciones-sri-actualizadas', function () { dgPintar(); });
-  window.addEventListener('jv:anio-fiscal', function (ev) { var y = ev && ev.detail && +ev.detail.anio; if (y) DG.anio = y; dgPintar(); });
+  /* Año Fiscal global → período/ejercicio de los formularios; solo cuando cambia, para respetar la elección manual. */
+  var anioSync = null;
+  function syncAnio(y) { y = +y; if (ANIOS.indexOf(y) < 0 || y === anioSync) return; anioSync = y; st.anio = y; st.per = y + st.per.slice(4); }
+  window.addEventListener('jv:anio-fiscal', function (ev) { var y = ev && ev.detail && +ev.detail.anio; if (y) { DG.anio = y; syncAnio(y); if (sec && sec.classList.contains('on')) pintar(); } dgPintar(); });
 
   /* ---------- menú y montaje ---------- */
   function ocultarDup() {
@@ -978,6 +991,7 @@
     if (!getCli()) return say('Seleccione un cliente', true);
     Array.prototype.forEach.call(document.querySelectorAll('.sec'), function (x) { x.classList.toggle('on', x === sec); });
     Array.prototype.forEach.call(document.querySelectorAll('#navCliente .nav-a'), function (a) { a.classList.toggle('on', a === link); });
+    syncAnio(typeof window.JVAnioFiscal === 'function' && window.JVAnioFiscal());
     pintar();
     dgPintar();
   }
@@ -1029,6 +1043,6 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', montar); else montar();
 
   function estadoSRI(c, anio) { var o = {}; dgCalc(c, +anio).fil.forEach(function (f) { o[f.k] = f.cel; }); return o; }
-  window.JV_FORMULARIOS = { version: '1.2', estadoSRI: estadoSRI, diagnosticoSRI: dgPintar, retencionesRecibidas: function () { var c = getCli(); return c ? retRecibidas(c) : []; }, refrescar: pintar };
+  window.JV_FORMULARIOS = { version: '1.2', sinTransPrevio: sinTransPrevio, estadoSRI: estadoSRI, diagnosticoSRI: dgPintar, retencionesRecibidas: function () { var c = getCli(); return c ? retRecibidas(c) : []; }, refrescar: pintar };
   console.log('JAVTEFA · Formularios SRI + cruce de retenciones OK');
 })();

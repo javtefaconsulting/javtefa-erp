@@ -279,7 +279,7 @@
   /* ---------- renta PN ---------- */
   var CFB_MULT = [7, 9, 11, 14, 17, 20];
   var RIMPE_TRAMOS = [[20000, 0], [30000, 0.01], [50000, 0.0125], [70000, 0.015], [100000, 0.0175], [200000, 0.0185], [300000, 0.02]];
-  var RUBROS_GP = [['773', 'Educación', /educ|escolar|colegio|universid|matricula|pension|curso|libro/], ['774', 'Salud', /salud|medic|farmac|hospital|clinic|dental|odonto|prepagada/],
+  var RUBROS_GP = [['773', 'Educación', /educ|escolar|colegio|universid|matricula|pension|curso|libro|cultura/], ['774', 'Salud', /salud|medic|farmac|hospital|clinic|dental|odonto|prepagada/],
     ['775', 'Alimentación', /aliment|supermerc|comida|restaur|viveres/], ['776', 'Vivienda', /vivienda|arriendo|alquiler|hipotec|predial|inmueble/],
     ['777', 'Vestimenta', /vest|ropa|calzado|prenda/], ['796', 'Turismo', /turis|hotel|hospedaje|viaje|aerolinea|pasaje/]];
   var R_ACT = [['611', '631', 'EMP', 'Actividad empresarial'], ['612', '632', 'PRO', 'Libre ejercicio profesional'], ['614', '634', 'ARR', 'Arriendo de inmuebles']];
@@ -299,7 +299,8 @@
     d.compras.forEach(function (x) {
       if (x.estado === 'ANULADA' || !enP(x.fecha, a)) return;
       var cl = typeof clasifDe === 'function' ? clasifDe(x) : (x.clasificacion || ''); if (cl !== 'PERSONAL' && !x.gastoPersonal) return;
-      var k = norm(x.tipoGasto || x.rubro || x.categoria || 'otros'), v = x.total != null ? x.total : sum(x.base, x.base0, x.iva), hit = null;
+      var cf = x.clasifV2 || {}; if (cf.perfil === 'CONSUMIDOR_FINAL' || digitos(x.idReceptor || cf.receptorId) === '9999999999999') return;
+      var k = norm(x.catPersonal || x.catPersonalV2 || x.tipoGasto || x.rubro || x.categoria || 'otros'), v = x.total != null ? x.total : sum(x.base, x.base0, x.iva), hit = null;
       RUBROS_GP.forEach(function (r) { if (!hit && r[2].test(k)) hit = r[0]; });
       if (hit) m[hit] = sum(m[hit] || 0, v); else otros = sum(otros, v);
     });
@@ -334,11 +335,13 @@
   }
 
   /* ---------- F104 ---------- */
+  function sinTrans(c, per) { var J = window.JV_FORMULARIOS; return !!(J && J.sinTransPrevio && J.sinTransPrevio(c, per)); }
   function calcF104(c, d, s, per, depth, L) { var F = defF104(c, d, s, per, depth, L); return { F: F, M: motor(F, !!s.sim, ovDe(s, 'F104', per)) }; }
   function defF104(c, d, s, per, depth, L) {
     var A = agregar(c, d, per), RT = totRet(c, L, per), fs = legacy(c), ant = 0, prevV = null, E = retEmit(c, d, per);
     if (depth > 0) prevV = calcF104(c, d, s, prevPer(per), depth - 1, L).M.V;
     if (fs && fs.f104 && fs.f104[per]) ant = r2(fs.f104[per].credAnt || 0);
+    var cero = peek(s, 'F104', per).saldo === 'SRI' && sinTrans(c, per);
     function tri(t, cods, o) { var cs = []; cods.forEach(function (cd, i) { cs.push(KV(cd, [o.br, o.ne, o.iv][i])); }); return RW(t, cs); }
     var V = A.v, Q = A.c, T3 = ['Valor bruto', 'Valor neto', 'Impuesto generado'], T3a = ['Valor bruto', 'Valor neto', 'Impuesto / crédito'];
     var s1 = { t: '1. RESUMEN DE VENTAS Y OTRAS OPERACIONES DEL PERÍODO (Cas. 401-499)', cols: T3, rows: [
@@ -377,8 +380,8 @@
     var s3 = { t: '3. RESUMEN IMPOSITIVO (Cas. 601-999)', cols: ['Valor'], rows: [
       RW('Impuesto causado (499 - 564, si es mayor a cero)', [K('601', function (G) { return Math.max(0, sum(G('499'), -G('564'))); })], 1),
       RW('Crédito tributario aplicable en este período (564 - 499, si es mayor a cero)', [K('602', function (G) { return Math.max(0, sum(G('564'), -G('499'))); })]),
-      RW('Saldo crédito tributario del mes anterior por adquisiciones e importaciones (arrastre automático Cas. 615 anterior · editable)', [K('605', function () { return (prevV && prevV['615'] > 0) ? prevV['615'] : ant; }, { ed: 1 })]),
-      RW('Saldo crédito tributario del mes anterior por retenciones de IVA (arrastre automático Cas. 617 anterior · editable)', [K('606', function () { return prevV ? prevV['617'] : 0; }, { ed: 1 })]),
+      RW('Saldo crédito tributario del mes anterior por adquisiciones e importaciones (arrastre automático Cas. 615 anterior · editable)', [K('605', function () { return cero ? 0 : (prevV && prevV['615'] > 0) ? prevV['615'] : ant; }, { ed: 1 })]),
+      RW('Saldo crédito tributario del mes anterior por retenciones de IVA (arrastre automático Cas. 617 anterior · editable)', [K('606', function () { return cero ? 0 : prevV ? prevV['617'] : 0; }, { ed: 1 })]),
       RW('Retenciones de IVA que le han sido efectuadas en este período (automático desde XML codDoc 07)', [KV('609', RT.iva)]),
       RW('Saldo crédito tributario para el próximo mes por adquisiciones e importaciones', [K('615', function (G) { return Math.max(0, sum(G('602'), G('605'), -G('601'))); })], 1),
       RW('Saldo crédito tributario para el próximo mes por retenciones de IVA', [K('617', function (G) {
@@ -629,6 +632,11 @@
     if (form === 'F104') {
       F = defF104(c, d, s, key, DEPTH, L);
       extra = F.A.rev ? '<div class="of-box of-warn">' + F.A.rev + ' compra(s) en REVISAR no incluidas.</div>' : '';
+      if (sinTrans(c, key)) {
+        var sel = peek(s, 'F104', key).saldo === 'SRI' ? 'SRI' : 'ERP';
+        extra += '<div class="of-box of-warn">⚠️ El período anterior consta declarado sin transacciones ($0.00) en el SRI. El Cas. 615 debe coincidir con el Cas. 617 de la última declaración presentada, salvo sustitutiva.<br><label><b>Saldo anterior a usar (Cas. 605/606):</b> <select class="of-in" data-of-sw="saldo">' +
+          [['ERP', 'Acumulado ERP'], ['SRI', 'Saldo declarado SRI ($0.00)']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === sel ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label></div>';
+      }
       post = panelRetRec(L, key, ['2'], function () { return 'F104 · Cas. 609'; });
     } else if (form === 'F103') { F = defF103(c, d, s, key); post = panelRetEmit(F.E); }
     else if (form === 'F102') {
@@ -761,7 +769,7 @@
     var cas = t.getAttribute('data-of'), sw = t.getAttribute('data-of-sw'); if (!cas && !sw) return;
     var x = ctxDe(t); if (!x) return;
     if (sw === 'sim') x.s.sim = !!t.checked;
-    else if (sw) { var b = bucket(x.s, x.form, x.key); b[sw] = sw === 'oblig' ? !!t.checked : t.value; }
+    else if (sw) { var b = bucket(x.s, x.form, x.key); b[sw] = sw === 'oblig' ? !!t.checked : t.value; if (sw === 'saldo') { delete b.ov['605']; delete b.ov['606']; } }
     else {
       var tp = t.getAttribute('data-t'), v;
       if (tp === 'sel') v = t.value; else if (tp === 'int') v = Math.max(0, parseInt(t.value, 10) || 0);
