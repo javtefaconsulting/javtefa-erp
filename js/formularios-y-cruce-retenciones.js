@@ -837,19 +837,27 @@
     }
     return o;
   }
+  /* «SIN TRANSACCIONES CUMPLIDA» es cumplimiento a tiempo; una NO CUMPLIDA queda reemplazada si existe otra válida del período. */
+  function dgEst(o) {
+    var ed = norm(o.estadoDeclaracion), sinT = /sin transaccion/.test(ed) && /cumplid/.test(ed) && !/no cumplid/.test(ed);
+    var noC = !!ed && !sinT && !/^cumplid/.test(ed), noP = !sinT && /no pagad/.test(norm(o.estadoPago));
+    return { sinT: sinT, noC: noC, noP: noP, ok: !noC && !noP };
+  }
   /* Una celda (obligación + período). Plazo y mora salen del formulario ORIGINAL; el estado, de la última presentada (sustitutiva). */
   function dgCelda(rs, venc, hoy) {
     if (!rs.length) return venc < hoy
       ? { e: 'o', x: 'OMISO', lg: 'OMISO · sin declaración registrada', t: 'OMISO: sin declaración registrada (venció ' + dgFmt(venc) + ')' }
       : { e: 'g', x: '·', lg: 'Pendiente · vence ' + dgFmt(venc), t: 'Aún no vence (' + dgFmt(venc) + ')' };
-    rs = rs.slice().sort(function (a, b) { return (a.f || 0) - (b.f || 0); });
+    var validas = rs.filter(function (r) { return !dgEst(r.o).noC; });
+    rs = (validas.length ? validas : rs).slice().sort(function (a, b) { return (a.f || 0) - (b.f || 0) || dgEst(a.o).ok - dgEst(b.o).ok; });
     var orig = rs.filter(function (r) { return /original/.test(norm(r.o.tipo)); })[0] || rs[0], ult = rs[rs.length - 1];
     var v = orig.v || venc, mora = orig.f && v ? Math.max(0, Math.round((orig.f - v) / 864e5)) : 0;
-    var ed = norm(ult.o.estadoDeclaracion), ep = norm(ult.o.estadoPago), noC = !!ed && !/^cumplid/.test(ed), noP = /no pagad/.test(ep);
+    var est = dgEst(ult.o), noC = est.noC, noP = est.noP;
+    if (est.sinT) mora = 0;
     var t = 'Serie ' + (ult.o.noSerie || '—') + ' · Declarada ' + (ult.f ? dgFmt(ult.f) : '—') + ' · Vence ' + dgFmt(v) + ' · ' + (ult.o.estadoDeclaracion || '—') + ' / ' + (ult.o.estadoPago || '—') + (mora ? ' · +' + mora + ' días de mora' : '');
-    if (noC || noP) return { e: 'r', mora: mora, x: '✖', lg: (noC ? 'NO CUMPLIDA' : 'NO PAGADA') + (mora ? ' · +' + mora + ' d' : ''), t: t };
-    if (mora > 0) return { e: 'a', mora: mora, x: '+' + mora + 'd', lg: 'CUMPLIDA con atraso · +' + mora + ' días', t: t };
-    return { e: 'v', mora: 0, x: '✔', lg: 'CUMPLIDA a tiempo', t: t };
+    if (noC || noP) return { e: 'r', d: !noC, mora: mora, x: '✖', lg: (noC ? 'NO CUMPLIDA' : 'NO PAGADA') + (mora ? ' · +' + mora + ' d' : ''), t: t };
+    if (mora > 0) return { e: 'a', d: true, mora: mora, x: '+' + mora + 'd', lg: 'CUMPLIDA con atraso · +' + mora + ' días', t: t };
+    return { e: 'v', d: true, mora: 0, x: '✔', lg: 'CUMPLIDA a tiempo', t: t };
   }
   function dgCalc(c, anio) {
     var L = c && c.contData && Array.isArray(c.contData.declaracionesSRI) ? c.contData.declaracionesSRI : [], ruc = idCli(c), hoy = dgHoy();
@@ -908,7 +916,7 @@
     var rows = R.det.map(function (r) {
       var o = r.o, mo = r.f && r.v ? Math.max(0, Math.round((r.f - r.v) / 864e5)) : '';
       return '<tr>' + [o.formulario, o.tipoObligacion, o.periodoFiscal, o.tipo, o.noSerie, o.fechaDeclaracion, o.vencimiento].map(function (v) { return td(v); }).join('') +
-        td(o.estadoPago, /no pagad/.test(norm(o.estadoPago))) + td(o.estadoDeclaracion, !!o.estadoDeclaracion && !/^cumplid/.test(norm(o.estadoDeclaracion))) + td(mo === '' ? '—' : (mo ? '+' + mo + ' d' : '0'), mo > 0) + '</tr>';
+        td(o.estadoPago, /no pagad/.test(norm(o.estadoPago))) + td(o.estadoDeclaracion, dgEst(o).noC) + td(mo === '' ? '—' : (mo ? '+' + mo + ' d' : '0'), mo > 0) + '</tr>';
     }).join('');
     return '<div style="overflow:auto;' + (imp ? '' : 'max-height:320px') + '"><table style="border-collapse:collapse;width:100%"><tr>' + th + '</tr>' + (rows || '<tr><td colspan="10" style="padding:8px;font-size:12px;color:#5b6b82">Sin registros importados para el ejercicio ' + R.anio + '.</td></tr>') + '</table></div>';
   }
@@ -1020,6 +1028,7 @@
   }, 1500);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', montar); else montar();
 
-  window.JV_FORMULARIOS = { version: '1.2', diagnosticoSRI: dgPintar, retencionesRecibidas: function () { var c = getCli(); return c ? retRecibidas(c) : []; }, refrescar: pintar };
+  function estadoSRI(c, anio) { var o = {}; dgCalc(c, +anio).fil.forEach(function (f) { o[f.k] = f.cel; }); return o; }
+  window.JV_FORMULARIOS = { version: '1.2', estadoSRI: estadoSRI, diagnosticoSRI: dgPintar, retencionesRecibidas: function () { var c = getCli(); return c ? retRecibidas(c) : []; }, refrescar: pintar };
   console.log('JAVTEFA · Formularios SRI + cruce de retenciones OK');
 })();

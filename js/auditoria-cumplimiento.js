@@ -382,14 +382,26 @@
     fila('R-REC', 'R', 'Retenciones recibidas (renta + IVA)', sri(retD('recibidas'), function (d) { return d.ret.renta + d.ret.iva; }), rr.length ? sum(rr, VRET) : null, null);
     fila('R-IVAR', 'R', 'Retenciones de IVA recibidas', sri(retD('recibidas'), function (d) { return d.ret.iva; }), null, casill(f104, FIS.cas.retIva), true);
 
+    /* Estado real del historial SRI (contData.declaracionesSRI); no altera importes ni el estado del cruce. */
+    var F = window.JV_FORMULARIOS, sriH = F && F.estadoSRI ? F.estadoSRI(c, anio) : {};
+    filas.forEach(function (f) {
+      var g = {};
+      (sriH[{ 'V-BASE': 'IVA', 'C-IVA': 'IVA', 'R-IVAR': 'IVA', 'R-EMI': 'RET' }[f.id]] || []).forEach(function (z, i) {
+        if (z.e === 'n' || z.e === 'g') return;
+        var t = z.e === 'v' ? 'A tiempo' : z.e === 'a' ? 'Con atraso' : z.e === 'o' ? 'Omiso' : z.d ? 'No pagado' : 'No cumplida';
+        (g[t] = g[t] || []).push(i + 1);
+      });
+      f.hist = Object.keys(g).map(function (t) { return t + ': ' + g[t].join(', '); }).join(' · ');
+    });
+
     /* Presentación: solo meses vencidos con movimiento */
     var hoy = new Date(), tope = Number(anio) < hoy.getFullYear() ? 12 : hoy.getMonth();
-    function faltan(decs, cond, id, form) {
-      var m = []; for (var i = 1; i <= tope; i++) { var mm = anio + '-' + (i < 10 ? '0' : '') + i; if (docs.some(function (d) { return d.fecha.slice(0, 7) === mm && cond(d); }) && !decs.some(function (z) { return z.mes === i; })) m.push(i); }
+    function faltan(decs, cond, id, form, ob) {
+      var m = []; for (var i = 1; i <= tope; i++) { var mm = anio + '-' + (i < 10 ? '0' : '') + i; if (docs.some(function (d) { return d.fecha.slice(0, 7) === mm && cond(d); }) && !decs.some(function (z) { return z.mes === i; }) && !((sriH[ob] || [])[i - 1] || {}).d) m.push(i); }
       if (m.length) hall(id, 'alta', 'Formulario ' + form + ' no consta en el ERP', 'Meses con movimiento sin declaración registrada: ' + m.join(', ') + '/' + anio + '. Confirmar en SRI en línea.', 0);
     }
-    if (!popular && !semestral) faltan(f104, function (d) { return esVenta(d) || esCompra(d); }, 'P-104', '104');
-    faltan(f103, function (d) { return d.tp === '07' && d.rol === 'emitidas'; }, 'P-103', '103');
+    if (!popular && !semestral) faltan(f104, function (d) { return esVenta(d) || esCompra(d); }, 'P-104', '104', 'IVA');
+    faltan(f103, function (d) { return d.tp === '07' && d.rol === 'emitidas'; }, 'P-103', '103', 'RET');
 
     /* Bancarización */
     var banc = [];
@@ -431,7 +443,7 @@
     if (!k) return h + '<div class="sub">Leyendo comprobantes del cliente…</div>';
     var v = function (n) { return n == null ? '—' : usd(n); };
     h += '<div class="sub">' + k.n + ' comprobante(s) · ' + d.manifiestos.length + ' manifiesto(s)' + (d.carpeta ? ' · carpeta «' + esc(d.carpeta) + '»' : '') + (d.disco ? '' : ' · solo registro interno (carpeta sin autorizar)') + (k.sinXml ? ' · ' + k.sinXml + ' sin XML (sin retenciones ni forma de pago)' : '') + (k.popular ? ' · RIMPE negocio popular: sin control de presentación del 104' : '') + '</div>';
-    h += '<div class="jcu-tw"><table><tr><th>Cruce</th><th>SRI (XML)</th><th>ERP</th><th>Declarado</th><th>Estado</th></tr>' + k.filas.map(function (f) { return '<tr><td>' + esc(f.titulo) + '</td><td>' + v(f.sri) + '</td><td>' + v(f.erp) + '</td><td>' + v(f.dec) + '</td><td>' + badge(f.estado) + '</td></tr>'; }).join('') + '</table></div>';
+    h += '<div class="jcu-tw"><table><tr><th>Cruce</th><th>SRI (XML)</th><th>ERP</th><th>Declarado</th><th>Estado</th></tr>' + k.filas.map(function (f) { return '<tr><td>' + esc(f.titulo) + '</td><td>' + v(f.sri) + '</td><td>' + v(f.erp) + '</td><td>' + (f.hist ? (f.dec != null ? v(f.dec) + '<br>' : '') + '<span class="sub">SRI ' + esc(f.hist) + '</span>' : v(f.dec)) + '</td><td>' + badge(f.estado) + '</td></tr>'; }).join('') + '</table></div>';
     if (k.hall.length) h += '<div class="jcu-tw"><table><tr><th>Sugerencia</th><th>Detalle</th></tr>' + k.hall.map(function (z) { return '<tr><td>' + esc(z.titulo) + '</td><td>' + esc(z.condicion) + '</td></tr>'; }).join('') + '</table></div>';
     return h + d.avisos.slice(0, 5).map(function (a) { return '<div class="jcu-al medio">' + esc(a) + '</div>'; }).join('');
   }
@@ -449,6 +461,7 @@
     bitac('Auditoría · Sugerencias SRI', ok + ' · ' + x.S.enc.cliente); say(ok + ' sugerencia(s) enviadas.');
   }
   window.addEventListener('jv:sri-comprobantes', function () { D = null; leerSRI(); });
+  window.addEventListener('jv:declaraciones-sri-actualizadas', function () { pintar(); });
 
   /* ===================== PERSISTENCIA ===================== */
   async function cargar() {
