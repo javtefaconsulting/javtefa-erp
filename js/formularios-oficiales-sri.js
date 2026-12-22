@@ -300,8 +300,11 @@
       if (x.estado === 'ANULADA' || !enP(x.fecha, a)) return;
       var cl = typeof clasifDe === 'function' ? clasifDe(x) : (x.clasificacion || ''); if (cl !== 'PERSONAL' && !x.gastoPersonal) return;
       var cf = x.clasifV2 || {}; if (cf.perfil === 'CONSUMIDOR_FINAL' || digitos(x.idReceptor || cf.receptorId) === '9999999999999') return;
-      var k = norm(x.catPersonal || x.catPersonalV2 || x.tipoGasto || x.rubro || x.categoria || 'otros'), v = x.total != null ? x.total : sum(x.base, x.base0, x.iva), hit = null;
-      RUBROS_GP.forEach(function (r) { if (!hit && r[2].test(k)) hit = r[0]; });
+      var v = x.total != null ? x.total : sum(x.base, x.base0, x.iva), hit = null;
+      /* catPersonal es el campo del ERP (modulos-02); los demás son respaldo del clasificador v2. Gana el primero que sea un rubro. */
+      [x.catPersonal, x.catPersonalV2, cf.rubro, x.rubro, x.categoria].forEach(function (cat) {
+        var k = norm(cat); RUBROS_GP.forEach(function (r) { if (!hit && r[2].test(k)) hit = r[0]; });
+      });
       if (hit) m[hit] = sum(m[hit] || 0, v); else otros = sum(otros, v);
     });
     return { m: m, otros: otros };
