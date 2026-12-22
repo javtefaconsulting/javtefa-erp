@@ -368,7 +368,7 @@
       if (!h) h = await vincular();
       else if ((await h.requestPermission({ mode: 'readwrite' })) !== 'granted') return say('Sin permiso de escritura: el lote sigue en cola.', true);
       if (!h) return;
-      ocultarBanner(); say('Carpeta lista: archivando el lote recibido…'); vaciar();
+      ocultarBanner(); say('Carpeta lista: archivando lo recibido…'); vaciar(); vaciarDocs();
     } catch (e) { if (e.name !== 'AbortError') say(e.message, true); }
   }
   function mostrarBanner(nueva) {
@@ -380,7 +380,7 @@
     b.onclick = pedirCarpeta; banner.appendChild(t); banner.appendChild(b); document.body.appendChild(banner);
   }
   async function revisarAcceso() {
-    if (!pend.length) return ocultarBanner();
+    if (!pend.length && !docs.length) return ocultarBanner();
     var h = await idb().catch(function () { return null; });
     if (h && await permitido(h).catch(function () { return false; })) ocultarBanner(); else mostrarBanner(false);
   }
@@ -434,8 +434,58 @@
     if (!(await permitido(h)) && (await h.requestPermission({ mode: 'readwrite' })) !== 'granted') return null;
     return carpetaCliente(h, c);
   }
-  window.JV_SRI_ARCHIVADOR = { recibirLote: recibirLote, carpeta: carpetaDe };
-  function recogerLotes() { var q = window.__JV_SRI_LOTES; if (q && q.length) q.splice(0).forEach(recibirLote); }
+  /* PDFs oficiales de declaraciones y anexos: <Carpeta cliente>\<Año>\declaraciones | anexos. Cola persistente; nunca reemplaza un archivo existente. */
+  var docs = [], docsOcupado = false, docsCnt = { n: 0, ya: 0 }, docsTmr = null, docsAjeno = '';
+  var docsListos = kv('pendDocs').then(function (p) { if (Array.isArray(p)) docs = p.concat(docs); }).catch(function () {});
+  function guardarDocs() { return kv('pendDocs', docs).catch(function (e) { say('No se pudo guardar la cola de PDFs: ' + e.message, true); }); }
+  function parte(s) { return limpio(s).replace(/\s+/g, '_').slice(0, 60); }
+  function recibirDocumento(d) {
+    var pdf = d && pdfBytes(d.pdf), ruc = dig(d && d.ruc);
+    if (!pdf || ruc.length !== 13 || !/^20\d{2}$/.test(String(d.anio)) || !parte(d.codigoFormulario) || !parte(d.periodo)) return say('Se recibió un documento SRI incompleto y no se archivó.', true);
+    var serie = parte(d.noSerie) || 'SN-' + (dig(d.fecha) || 'sinfecha');
+    var q = { ruc: ruc, anio: String(d.anio), sub: d.tipoDocumento === 'anexo' ? 'anexos' : 'declaraciones', nombre: parte(d.codigoFormulario) + '_' + parte(d.periodo) + '_' + serie + '.pdf', pdf: pdf };
+    docsListos.then(async function () {
+      if (!docs.some(function (z) { return z.ruc === q.ruc && z.anio === q.anio && z.sub === q.sub && z.nombre === q.nombre; })) { docs.push(q); await guardarDocs(); }
+      var h = await idb().catch(function () { return null; });
+      if (!h || !(await permitido(h).catch(function () { return false; }))) mostrarBanner(true);
+      vaciarDocs();
+    });
+  }
+  async function vaciarDocs() {
+    var c = cli();
+    if (docsOcupado || !docs.length || !c) return;
+    docsOcupado = true;
+    try {
+      await docsListos;
+      var yo = dig(c.ident).slice(0, 10), mios = docs.filter(function (q) { return yo.length === 10 && q.ruc.slice(0, 10) === yo; });
+      if (!mios.length) {
+        if (docsAjeno !== c.ident) { docsAjeno = c.ident; say(docs.length + ' PDF(s) del SRI en espera: abra el cliente con RUC ' + docs[0].ruc + '.', true); }
+        return;
+      }
+      var h = await idb();
+      if (!h || !(await permitido(h))) return;
+      var tarea = async function () {
+        var base = await carpetaCliente(h, c);
+        for (var q of mios) {
+          var dir = await sub(await sub(base, q.anio), q.sub);
+          if (await archivo(dir, q.nombre)) docsCnt.ya++; else { await grabar(dir, q.nombre, q.pdf); docsCnt.n++; }
+          docs.splice(docs.indexOf(q), 1);
+        }
+      };
+      try { await (navigator.locks ? navigator.locks.request('jv-archivo', tarea) : tarea()); }
+      finally { await guardarDocs(); }
+      clearTimeout(docsTmr);
+      docsTmr = setTimeout(function () {
+        var m = 'Declaraciones y anexos · ' + c.nombre + ': ' + docsCnt.n + ' PDF archivados · ' + docsCnt.ya + ' ya existían';
+        docsCnt = { n: 0, ya: 0 }; say(m);
+        try { bit('Archivador SRI', m); } catch (e) {}
+        window.postMessage({ source: 'JAVTEFA_ERP', type: 'ACK', estado: 'ARCHIVADO', resumen: m }, '*');
+      }, 4000);
+    } catch (e) { say('No se completó el archivado de PDFs: ' + e.message, true); }
+    finally { docsOcupado = false; }
+  }
+  window.JV_SRI_ARCHIVADOR = { recibirLote: recibirLote, carpeta: carpetaDe, recibirDocumento: recibirDocumento };
+  function recogerLotes() { var q = window.__JV_SRI_LOTES; if (q && q.length) q.splice(0).forEach(recibirLote); var p = window.__JV_SRI_DOCS; if (p && p.length) p.splice(0).forEach(recibirDocumento); }
   /* Fase de captura: comprobantes-sri-completos.js detiene la propagación de los lotes 03-07, pero esta escucha corre antes */
   window.addEventListener('message', function (e) {
     var d = e.data;
@@ -475,5 +525,6 @@
     if (!(espera++ % 5)) llenar().catch(function () {});
     revisarAcceso().catch(function () {});
     vaciar();
+    vaciarDocs();
   }, 2000);
 })();

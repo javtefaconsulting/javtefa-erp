@@ -634,7 +634,7 @@
       extra = F.A.rev ? '<div class="of-box of-warn">' + F.A.rev + ' compra(s) en REVISAR no incluidas.</div>' : '';
       if (sinTrans(c, key)) {
         var sel = peek(s, 'F104', key).saldo === 'SRI' ? 'SRI' : 'ERP';
-        extra += '<div class="of-box of-warn">⚠️ El período anterior consta declarado sin transacciones ($0.00) en el SRI. El Cas. 615 debe coincidir con el Cas. 617 de la última declaración presentada, salvo sustitutiva.<br><label><b>Saldo anterior a usar (Cas. 605/606):</b> <select class="of-in" data-of-sw="saldo">' +
+        extra += '<div class="of-box of-warn">⚠️ El período anterior consta declarado sin transacciones ($0.00) en el SRI. Los Cas. 605/606 deben coincidir con los Cas. 615/617 de la última declaración presentada.<br><label><b>Saldo anterior a usar (Cas. 605/606):</b> <select class="of-in" data-of-sw="saldo">' +
           [['ERP', 'Acumulado ERP'], ['SRI', 'Saldo declarado SRI ($0.00)']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === sel ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label></div>';
       }
       post = panelRetRec(L, key, ['2'], function () { return 'F104 · Cas. 609'; });

@@ -128,8 +128,14 @@
     }, 1500);
   }
 
+  document.documentElement.dataset.javtefaDocs = '1'; /* avisa a la extensión que este ERP sabe archivar PDFs */
   window.addEventListener('message', function (e) {
     var d = e.data;
+    if (e.source === window && d && d.source === SRC && d.type === 'documento_sri' && d.doc) {
+      var A = window.JV_SRI_ARCHIVADOR;
+      if (A && A.recibirDocumento) A.recibirDocumento(d.doc); else (window.__JV_SRI_DOCS = window.__JV_SRI_DOCS || []).push(d.doc);
+      return;
+    }
     if (e.source === window && d && d.source === SRC && d.type === 'historial_declaraciones' && d.datos) {
       var hid = d.id || ('H-' + (d.datos.ruc || '') + '-' + (d.datos.extraidoEn || ''));
       if (vistos[hid]) return;

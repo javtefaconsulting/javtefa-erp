@@ -297,7 +297,7 @@
   /* ---------- vistas ---------- */
   function vF104(c, d, s, L) {
     var n = netos(d, st.per), R = totRet(s, L, st.per), cfg = s.f104[st.per] || {}, sinT = sinTransPrevio(c, st.per), ant = sinT && cfg.saldo === 'SRI' ? 0 : r2(cfg.credAnt || 0);
-    var aviso = sinT ? box('⚠️ El período anterior consta declarado sin transacciones ($0.00) en el SRI. El Cas. 615 debe coincidir con el Cas. 617 de la última declaración presentada, salvo sustitutiva.<br><label><b>Saldo anterior a usar:</b> <select class="inp text-xs" data-act="txt" data-grp="f104" data-ctx="' + st.per + '" data-k="saldo">' + opts([['ERP', 'Acumulado ERP'], ['SRI', 'Saldo declarado SRI ($0.00)']], cfg.saldo || 'ERP') + '</select></label>', '#fef3c7') : '';
+    var aviso = sinT ? box('⚠️ El período anterior consta declarado sin transacciones ($0.00) en el SRI. Los Cas. 605/606 deben coincidir con los Cas. 615/617 de la última declaración presentada.<br><label><b>Saldo anterior a usar:</b> <select class="inp text-xs" data-act="txt" data-grp="f104" data-ctx="' + st.per + '" data-k="saldo">' + opts([['ERP', 'Acumulado ERP'], ['SRI', 'Saldo declarado SRI ($0.00)']], cfg.saldo || 'ERP') + '</select></label>', '#fef3c7') : '';
     var neto = sum(n.V.iva, -n.C.iva, -ant, -R.iva), pag = neto > 0;
     return h3('Formulario 104 · ' + st.per) + aviso +
       tabla(['Concepto', 'Base gravada', 'Base 0%', 'IVA'], [
