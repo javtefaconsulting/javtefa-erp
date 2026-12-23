@@ -296,8 +296,8 @@
 
   /* ---------- vistas ---------- */
   function vF104(c, d, s, L) {
-    var n = netos(d, st.per), R = totRet(s, L, st.per), cfg = s.f104[st.per] || {}, sinT = sinTransPrevio(c, st.per), ant = sinT && cfg.saldo === 'SRI' ? 0 : r2(cfg.credAnt || 0);
-    var aviso = sinT ? box('⚠️ El período anterior consta declarado sin transacciones ($0.00) en el SRI. Los Cas. 605/606 deben coincidir con los Cas. 615/617 de la última declaración presentada.<br><label><b>Saldo anterior a usar:</b> <select class="inp text-xs" data-act="txt" data-grp="f104" data-ctx="' + st.per + '" data-k="saldo">' + opts([['ERP', 'Acumulado ERP'], ['SRI', 'Saldo declarado SRI ($0.00)']], cfg.saldo || 'ERP') + '</select></label>', '#fef3c7') : '';
+    var n = netos(d, st.per), R = totRet(s, L, st.per), cfg = s.f104[st.per] || {}, sinT = sinTransPrevio(c, st.per), ant = sinT && cfg.saldo !== 'ERP' ? 0 : r2(cfg.credAnt || 0);
+    var aviso = sinT ? box('⚠️ La última declaración de IVA presentada antes de este período consta sin transacciones ($0.00). Los Cas. 605/606 deben coincidir con los Cas. 615/617 de esa declaración. El crédito de meses declarados en cero solo se recupera presentando sustitutivas.<br><label><b>Saldo anterior a usar:</b> <select class="inp text-xs" data-act="txt" data-grp="f104" data-ctx="' + st.per + '" data-k="saldo">' + opts([['SRI', 'Saldo declarado SRI ($0.00)'], ['ERP', 'Acumulado ERP']], cfg.saldo || 'SRI') + '</select></label>', '#fef3c7') : '';
     var neto = sum(n.V.iva, -n.C.iva, -ant, -R.iva), pag = neto > 0;
     return h3('Formulario 104 · ' + st.per) + aviso +
       tabla(['Concepto', 'Base gravada', 'Base 0%', 'IVA'], [
@@ -861,19 +861,33 @@
     if (mora > 0) return { e: 'a', d: true, mora: mora, x: '+' + mora + 'd', lg: 'CUMPLIDA con atraso · +' + mora + ' días', t: t };
     return { e: 'v', d: true, mora: 0, x: '✔', lg: 'CUMPLIDA a tiempo', t: t };
   }
+  /* Fecha de inicio de actividades del RUC (ficha del cliente, YYYY-MM-DD) → {y, m}; null si no está registrada. */
+  function dgInicio(c) { var m = /^(\d{4})-(\d{2})-\d{2}$/.exec(String((c && c.fechaInicioActividades) || '')); return m ? { y: +m[1], m: +m[2] - 1 } : null; }
+  var DG_NOOBL = 'No obligado (previo a inicio RUC)';
+  function dgNoObl() { return { e: 'n', noObl: true, x: 'No oblig.', lg: DG_NOOBL, t: DG_NOOBL }; }
+  /* Períodos IVA presentados (clave YYYY-MM) → true si la última declaración válida fue SIN TRANSACCIONES CUMPLIDA. */
+  function historialIVA(c) {
+    var L = c && c.contData && c.contData.declaracionesSRI, out = {};
+    if (!Array.isArray(L)) return out;
+    L.filter(function (o) { return dgObl(o) === 'IVA' && !dgEst(o).noC && dgPer(o.periodoFiscal); })
+      .sort(function (a, b) { return (dgMs(a.fechaDeclaracion) || 0) - (dgMs(b.fechaDeclaracion) || 0); })
+      .forEach(function (o) { var p = dgPer(o.periodoFiscal), m; for (m = p.m0; m <= p.m1; m++) out[p.y + '-' + (m < 9 ? '0' : '') + (m + 1)] = dgEst(o).sinT; });
+    return out;
+  }
   function dgCalc(c, anio) {
     var L = c && c.contData && Array.isArray(c.contData.declaracionesSRI) ? c.contData.declaracionesSRI : [], ruc = idCli(c), hoy = dgHoy();
     if (ruc.length === 10) ruc += '001';
     var recs = L.map(function (o) { return { o: o, ob: dgObl(o), p: dgPer(o.periodoFiscal), f: dgMs(o.fechaDeclaracion), v: dgMs(o.vencimiento) }; });
     var R = { anio: anio, ruc: ruc, total: L.length, fil: [], cnt: { v: 0, a: 0, r: 0, o: 0, g: 0 }, mora: 0, moraMax: 0, omisos: [], det: [] };
+    var ini = dgInicio(c);
     DG_OBL.forEach(function (ob) {
       var k = ob[0], tiene = recs.some(function (r) { return r.ob === k; }), cel = [], m, rs;
       if (k === 'RENTA') {
         rs = recs.filter(function (r) { return r.ob === k && r.p && r.p.y === anio; });
-        cel.push(tiene ? dgCelda(rs, dgVenceRenta(anio, ruc), hoy) : { e: 'n', x: '—', lg: 'Sin registros importados (no se evalúa)', t: 'Sin registros importados' });
+        cel.push(!rs.length && ini && anio < ini.y ? dgNoObl() : tiene ? dgCelda(rs, dgVenceRenta(anio, ruc), hoy) : { e: 'n', x: '—', lg: 'Sin registros importados (no se evalúa)', t: 'Sin registros importados' });
       } else for (m = 0; m < 12; m++) {
         rs = recs.filter(function (r) { return r.ob === k && r.p && r.p.y === anio && r.p.m0 <= m && r.p.m1 >= m; });
-        cel.push(tiene ? dgCelda(rs, dgVenceMes(anio, m, ruc), hoy) : { e: 'n', x: '—', lg: '', t: 'Sin registros importados de esta obligación (no se evalúa)' });
+        cel.push(!rs.length && ini && (anio < ini.y || (anio === ini.y && m < ini.m)) ? dgNoObl() : tiene ? dgCelda(rs, dgVenceMes(anio, m, ruc), hoy) : { e: 'n', x: '—', lg: '', t: 'Sin registros importados de esta obligación (no se evalúa)' });
       }
       cel.forEach(function (x, i) {
         if (x.e === 'n') return;
@@ -886,13 +900,10 @@
     R.det = recs.filter(function (r) { return r.p ? r.p.y === anio : true; }).sort(function (a, b) { return (a.p ? a.p.m0 : 99) - (b.p ? b.p.m0 : 99) || (a.f || 0) - (b.f || 0); });
     return R;
   }
-  /* ¿La última declaración IVA válida del mes anterior fue SIN TRANSACCIONES CUMPLIDA? */
+  /* ¿El último período IVA presentado antes de «per» fue SIN TRANSACCIONES CUMPLIDA? */
   function sinTransPrevio(c, per) {
-    var y = +per.slice(0, 4), m = +per.slice(5, 7) - 2; if (m < 0) { m = 11; y--; }
-    var L = c && c.contData && c.contData.declaracionesSRI; if (!Array.isArray(L)) return false;
-    var rs = L.filter(function (o) { var p = dgPer(o.periodoFiscal); return p && p.y === y && p.m0 <= m && p.m1 >= m && dgObl(o) === 'IVA' && !dgEst(o).noC; })
-      .sort(function (a, b) { return (dgMs(a.fechaDeclaracion) || 0) - (dgMs(b.fechaDeclaracion) || 0); });
-    return !!rs.length && dgEst(rs[rs.length - 1]).sinT;
+    var H = historialIVA(c), prev = Object.keys(H).filter(function (p) { return p < per; }).sort();
+    return !!prev.length && H[prev[prev.length - 1]];
   }
   function dgResumen(R) {
     var K = function (col, tit, n, sub) { return '<div style="flex:1 1 150px;min-width:140px;border:1px solid #e3e8ef;border-left:5px solid ' + col + ';border-radius:8px;padding:8px 10px;background:#fff"><div style="font-size:11px;color:#5b6b82;font-weight:600">' + tit + '</div><div style="font-size:22px;font-weight:800;color:#0F294A;line-height:1.2">' + n + '</div><div style="font-size:11px;color:#5b6b82">' + sub + '</div></div>'; };
@@ -905,7 +916,7 @@
   }
   function dgTd(x, span) {
     var c = DG_COL[x.e];
-    return '<td' + (span > 1 ? ' colspan="' + span + '"' : '') + ' title="' + esc(x.t) + '" style="background:' + c[0] + ';color:' + c[1] + ';text-align:center;border-radius:6px;height:28px;font-size:' + (x.e === 'o' && span === 1 ? 9 : 11) + 'px;font-weight:700;padding:0 2px">' + esc(span > 1 ? (x.lg || x.x) : x.x) + '</td>';
+    return '<td' + (span > 1 ? ' colspan="' + span + '"' : '') + ' title="' + esc(x.t) + '" style="background:' + c[0] + ';color:' + c[1] + ';text-align:center;border-radius:6px;height:28px;font-size:' + ((x.e === 'o' || x.noObl) && span === 1 ? 9 : 11) + 'px;font-weight:700;padding:0 2px">' + esc(span > 1 ? (x.lg || x.x) : x.x) + '</td>';
   }
   function dgMatriz(R) {
     var th = 'padding:3px 2px;font-size:11px;color:#5b6b82;text-align:center', h = '<table style="border-collapse:separate;border-spacing:3px;width:100%;table-layout:fixed;min-width:680px"><tr><th style="' + th + ';text-align:left;width:118px">Obligación</th>' +
@@ -918,7 +929,7 @@
     return h + '</table>';
   }
   function dgLeyenda() {
-    return '<div style="font-size:11px;color:#5b6b82;margin-top:6px;line-height:1.6">🟢 Cumplida y pagada / sin valor a pagar, en plazo · 🟡 Cumplida con atraso (+X días) · 🔴 No cumplida, no pagada u OMISO · ⚪ Período futuro aún no vencido · — obligación sin registros importados (no se evalúa)<br>Plazos de omisos: día 10–28 del mes siguiente según el 9.º dígito del RUC; Renta: marzo (naturales) / abril (sociedades). La mora se mide entre la fecha de declaración del formulario original y su vencimiento.</div>';
+    return '<div style="font-size:11px;color:#5b6b82;margin-top:6px;line-height:1.6">🟢 Cumplida y pagada / sin valor a pagar, en plazo · 🟡 Cumplida con atraso (+X días) · 🔴 No cumplida, no pagada u OMISO · ⚪ Período futuro aún no vencido · <b>No oblig.</b> (gris) = No obligado (previo a inicio RUC), no cuenta como omiso · — obligación sin registros importados (no se evalúa)<br>Plazos de omisos: día 10–28 del mes siguiente según el 9.º dígito del RUC; Renta: marzo (naturales) / abril (sociedades). La mora se mide entre la fecha de declaración del formulario original y su vencimiento.</div>';
   }
   function dgDetalle(R, imp) {
     var td = function (v, rojo) { return '<td style="padding:3px 6px;border-bottom:1px solid #e3e8ef;font-size:11px;white-space:nowrap;' + (rojo ? 'color:#b91c1c;font-weight:700' : '') + '">' + esc(v) + '</td>'; };
@@ -942,10 +953,11 @@
     L.forEach(function (o) { var p = dgPer(o.periodoFiscal); if (p) ys[p.y] = 1; });
     var anios = Object.keys(ys).map(Number).sort(), R = dgCalc(c, DG.anio), ab = DG.abierto === null ? !L.length : DG.abierto;
     var kp = L.length ? '🟢 ' + R.cnt.v + ' · 🟡 ' + R.cnt.a + ' · 🔴 ' + R.cnt.r + ' · omisos ' + R.cnt.o : 'sin historial importado';
+    var inIni = '<label class="lbl">Inicio RUC</label><input type="date" class="inp" data-dg-ini value="' + esc(dgInicio(c) ? c.fechaInicioActividades : '') + '">';
     var cuerpo = !L.length
-      ? '<div style="background:#fff7ed;border:1px solid #fdba74;color:#9a3412;border-radius:8px;padding:10px 12px;font-size:13px">' + esc(DG_AVISO) + '</div>'
+      ? '<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px">' + inIni + '</div><div style="background:#fff7ed;border:1px solid #fdba74;color:#9a3412;border-radius:8px;padding:10px 12px;font-size:13px">' + esc(DG_AVISO) + '</div>'
       : '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px"><label class="lbl">Ejercicio</label><select class="inp" data-dg-anio>' +
-        anios.map(function (y) { return '<option value="' + y + '"' + (y === DG.anio ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select>' +
+        anios.map(function (y) { return '<option value="' + y + '"' + (y === DG.anio ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select>' + inIni +
         '<button type="button" data-dg-act="print" style="background:#0F294A;color:#fff;border:0;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer">🖨️ Imprimir / PDF Diagnóstico</button>' +
         '<span class="text-xs">' + esc(c.nombre || '') + ' · RUC ' + esc(R.ruc) + ' · ' + L.length + ' registro(s) importado(s)</span></div>' +
         dgResumen(R) + '<div style="overflow-x:auto;margin-top:10px">' + dgMatriz(R) + '</div>' + dgLeyenda() +
@@ -971,6 +983,14 @@
     sec.addEventListener('toggle', function (e) { var t = e.target, k = t && t.getAttribute && t.getAttribute('data-dg'); if (k === 'box') DG.abierto = t.open; else if (k === 'det') DG.det = t.open ? 1 : 0; }, true);
     sec.addEventListener('change', function (e) { if (e.target.hasAttribute && e.target.hasAttribute('data-dg-anio')) { DG.anio = +e.target.value; dgPintar(); } });
     sec.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-dg-act="print"]')) dgImprimir(); });
+    sec.addEventListener('change', function (e) {
+      var t = e.target, c = getCli();
+      if (!c || !t.hasAttribute || !t.hasAttribute('data-dg-ini')) return;
+      /* Ignora fechas a medio escribir (año incompleto). */
+      if (t.value ? t.value < '1900-01-01' : t.validity.badInput) return;
+      c.fechaInicioActividades = t.value;
+      save(); dgPintar(); pintar();
+    });
     dgPintar();
   }
   window.addEventListener('jv:declaraciones-sri-actualizadas', function () { dgPintar(); });
@@ -1043,6 +1063,6 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', montar); else montar();
 
   function estadoSRI(c, anio) { var o = {}; dgCalc(c, +anio).fil.forEach(function (f) { o[f.k] = f.cel; }); return o; }
-  window.JV_FORMULARIOS = { version: '1.2', sinTransPrevio: sinTransPrevio, estadoSRI: estadoSRI, diagnosticoSRI: dgPintar, retencionesRecibidas: function () { var c = getCli(); return c ? retRecibidas(c) : []; }, refrescar: pintar };
+  window.JV_FORMULARIOS = { version: '1.3', historialIVA: historialIVA, sinTransPrevio: sinTransPrevio, estadoSRI: estadoSRI, diagnosticoSRI: dgPintar, retencionesRecibidas: function () { var c = getCli(); return c ? retRecibidas(c) : []; }, refrescar: pintar };
   console.log('JAVTEFA · Formularios SRI + cruce de retenciones OK');
 })();

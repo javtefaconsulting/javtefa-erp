@@ -360,15 +360,20 @@
       x = sum(U['615'], U['617']); nota = 'último período presentado ' + ult + '; valor CALCULADO por el ERP porque el historial SRI no trae importes: confírmelo en los Cas. 615/617 de esa declaración';
     }
     return '<div class="of-box of-warn"><b>💡 Diagnóstico y Recomendación de Crédito Tributario</b><br>' +
-      'a) Saldo arrastrable seguro (sin glosa SRI): <b>$' + fm(x) + '</b> <span>(' + esc(nota) + ')</span><br>' +
-      'b) Crédito tributario no arrastrado de meses en cero: <b>$' + fm(noArr) + '</b> (' + esc(lista.length ? lista.join(' · ') : 'sin crédito registrado en el ERP') + '). Meses declarados en $0.00: ' + esc(ceros.join(', ')) + '.<br>' +
+      'Los <b>Cas. 605/606</b> deben coincidir con los <b>Cas. 615/617</b> de la última declaración presentada (' + esc(ult) + ').<br>' +
+      'a) Saldo seguro a arrastrar (605 + 606): <b>$' + fm(x) + '</b> <span>(' + esc(nota) + ')</span><br>' +
+      'b) Crédito tributario retenido en meses declarados en cero (recuperable vía sustitutivas), según el ERP: <b>$' + fm(noArr) + '</b> (' + esc(lista.length ? lista.join(' · ') : 'sin crédito registrado en el ERP') + '). Meses declarados en $0.00: ' + esc(ceros.join(', ')) + '.<br>' +
       'c) Solución recomendada: <i>"Mantenga el saldo declarado en los Cas. 605/606 para evitar inconsistencias. Para recuperar los $' + fm(noArr) + ', presente declaraciones sustitutivas de los períodos en cero antes de arrastrarlos."</i>' +
       (previos.length ? '<br>Excluidos por ser previos al inicio del RUC: ' + esc(previos.join(', ')) + '.' : '') +
       (conVentas.length ? '<br><b>Atención:</b> el ERP registra ventas con IVA en meses declarados en $0.00 (' + esc(conVentas.join(', ')) + '): revise esas declaraciones.' : '') + '</div>';
   }
   function defF104(c, d, s, per, depth, L) {
     var A = agregar(c, d, per), RT = totRet(c, L, per), fs = legacy(c), ant = 0, prevV = null, E = retEmit(c, d, per);
-    if (depth > 0) prevV = calcF104(c, d, s, prevPer(per), depth - 1, L).M.V;
+    /* Si hay meses en $0.00 en el historial, se arrastra el saldo de la última declaración presentada (salvo «Acumulado ERP»). */
+    var J = window.JV_FORMULARIOS, H = J && J.historialIVA ? J.historialIVA(c) : {};
+    var prevH = Object.keys(H).filter(function (p) { return p < per; }).sort();
+    var usarUlt = peek(s, 'F104', per).saldo !== 'ERP' && prevH.some(function (p) { return H[p]; });
+    if (depth > 0) prevV = calcF104(c, d, s, usarUlt ? prevH[prevH.length - 1] : prevPer(per), depth - 1, L).M.V;
     if (fs && fs.f104 && fs.f104[per]) ant = r2(fs.f104[per].credAnt || 0);
     var cero = peek(s, 'F104', per).saldo !== 'ERP' && sinTrans(c, per);
     function tri(t, cods, o) { var cs = []; cods.forEach(function (cd, i) { cs.push(KV(cd, [o.br, o.ne, o.iv][i])); }); return RW(t, cs); }
@@ -663,7 +668,7 @@
       extra = F.A.rev ? '<div class="of-box of-warn">' + F.A.rev + ' compra(s) en REVISAR no incluidas.</div>' : '';
       if (sinTrans(c, key)) {
         var sel = peek(s, 'F104', key).saldo === 'ERP' ? 'ERP' : 'SRI';
-        extra += '<div class="of-box of-warn">⚠️ El período anterior consta declarado sin transacciones ($0.00) en el SRI. Los Cas. 605/606 deben coincidir con los Cas. 615/617 de la última declaración presentada.<br><label><b>Saldo anterior a usar (Cas. 605/606):</b> <select class="of-in" data-of-sw="saldo">' +
+        extra += '<div class="of-box of-warn">⚠️ La última declaración de IVA presentada antes de este período consta sin transacciones ($0.00). Los Cas. 605/606 deben coincidir con los Cas. 615/617 de esa declaración.<br><label><b>Saldo anterior a usar (Cas. 605/606):</b> <select class="of-in" data-of-sw="saldo">' +
           [['SRI', 'Saldo declarado SRI ($0.00)'], ['ERP', 'Acumulado ERP']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === sel ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label></div>';
       }
       extra += diagCredito(c, d, s, key, L);
