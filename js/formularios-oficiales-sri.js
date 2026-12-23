@@ -340,11 +340,37 @@
   /* ---------- F104 ---------- */
   function sinTrans(c, per) { var J = window.JV_FORMULARIOS; return !!(J && J.sinTransPrevio && J.sinTransPrevio(c, per)); }
   function calcF104(c, d, s, per, depth, L) { var F = defF104(c, d, s, per, depth, L); return { F: F, M: motor(F, !!s.sim, ovDe(s, 'F104', per)) }; }
+  /* Diagnóstico de crédito tributario: meses presentados en $0.00 antes del período y crédito propio de cada mes según el ERP. */
+  function diagCredito(c, d, s, per, L) {
+    var J = window.JV_FORMULARIOS, H = J && J.historialIVA ? J.historialIVA(c) : {};
+    var prev = Object.keys(H).filter(function (p) { return p < per; }).sort();
+    var ceros = prev.filter(function (p) { return H[p]; });
+    if (!ceros.length) return '';
+    var ult = prev[prev.length - 1], ini = String(c.fechaInicioActividades || '').slice(0, 7);
+    var lista = [], previos = [], conVentas = [], noArr = 0, x, nota;
+    ceros.forEach(function (p) {
+      if (ini && p < ini) { previos.push(p); return; }
+      var V = calcF104(c, d, s, p, 0, L).M.V, v = sum(V['564'], -V['499'], V['609']);
+      if (V['499'] > 0) conVentas.push(p);
+      if (v > 0) { lista.push(p + ': $' + fm(v)); noArr = sum(noArr, v); }
+    });
+    if (H[ult]) { x = 0; nota = 'último período presentado ' + ult + ', en $0.00'; }
+    else {
+      var U = calcF104(c, d, s, ult, DEPTH, L).M.V;
+      x = sum(U['615'], U['617']); nota = 'último período presentado ' + ult + '; valor CALCULADO por el ERP porque el historial SRI no trae importes: confírmelo en los Cas. 615/617 de esa declaración';
+    }
+    return '<div class="of-box of-warn"><b>💡 Diagnóstico y Recomendación de Crédito Tributario</b><br>' +
+      'a) Saldo arrastrable seguro (sin glosa SRI): <b>$' + fm(x) + '</b> <span>(' + esc(nota) + ')</span><br>' +
+      'b) Crédito tributario no arrastrado de meses en cero: <b>$' + fm(noArr) + '</b> (' + esc(lista.length ? lista.join(' · ') : 'sin crédito registrado en el ERP') + '). Meses declarados en $0.00: ' + esc(ceros.join(', ')) + '.<br>' +
+      'c) Solución recomendada: <i>"Mantenga el saldo declarado en los Cas. 605/606 para evitar inconsistencias. Para recuperar los $' + fm(noArr) + ', presente declaraciones sustitutivas de los períodos en cero antes de arrastrarlos."</i>' +
+      (previos.length ? '<br>Excluidos por ser previos al inicio del RUC: ' + esc(previos.join(', ')) + '.' : '') +
+      (conVentas.length ? '<br><b>Atención:</b> el ERP registra ventas con IVA en meses declarados en $0.00 (' + esc(conVentas.join(', ')) + '): revise esas declaraciones.' : '') + '</div>';
+  }
   function defF104(c, d, s, per, depth, L) {
     var A = agregar(c, d, per), RT = totRet(c, L, per), fs = legacy(c), ant = 0, prevV = null, E = retEmit(c, d, per);
     if (depth > 0) prevV = calcF104(c, d, s, prevPer(per), depth - 1, L).M.V;
     if (fs && fs.f104 && fs.f104[per]) ant = r2(fs.f104[per].credAnt || 0);
-    var cero = peek(s, 'F104', per).saldo === 'SRI' && sinTrans(c, per);
+    var cero = peek(s, 'F104', per).saldo !== 'ERP' && sinTrans(c, per);
     function tri(t, cods, o) { var cs = []; cods.forEach(function (cd, i) { cs.push(KV(cd, [o.br, o.ne, o.iv][i])); }); return RW(t, cs); }
     var V = A.v, Q = A.c, T3 = ['Valor bruto', 'Valor neto', 'Impuesto generado'], T3a = ['Valor bruto', 'Valor neto', 'Impuesto / crédito'];
     var s1 = { t: '1. RESUMEN DE VENTAS Y OTRAS OPERACIONES DEL PERÍODO (Cas. 401-499)', cols: T3, rows: [
@@ -636,10 +662,11 @@
       F = defF104(c, d, s, key, DEPTH, L);
       extra = F.A.rev ? '<div class="of-box of-warn">' + F.A.rev + ' compra(s) en REVISAR no incluidas.</div>' : '';
       if (sinTrans(c, key)) {
-        var sel = peek(s, 'F104', key).saldo === 'SRI' ? 'SRI' : 'ERP';
+        var sel = peek(s, 'F104', key).saldo === 'ERP' ? 'ERP' : 'SRI';
         extra += '<div class="of-box of-warn">⚠️ El período anterior consta declarado sin transacciones ($0.00) en el SRI. Los Cas. 605/606 deben coincidir con los Cas. 615/617 de la última declaración presentada.<br><label><b>Saldo anterior a usar (Cas. 605/606):</b> <select class="of-in" data-of-sw="saldo">' +
-          [['ERP', 'Acumulado ERP'], ['SRI', 'Saldo declarado SRI ($0.00)']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === sel ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label></div>';
+          [['SRI', 'Saldo declarado SRI ($0.00)'], ['ERP', 'Acumulado ERP']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === sel ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label></div>';
       }
+      extra += diagCredito(c, d, s, key, L);
       post = panelRetRec(L, key, ['2'], function () { return 'F104 · Cas. 609'; });
     } else if (form === 'F103') { F = defF103(c, d, s, key); post = panelRetEmit(F.E); }
     else if (form === 'F102') {
