@@ -1,5 +1,14 @@
 {
-  "version_normativa": "2026.12.09-v2.1-integrado",
+  "version_normativa": "2026.12.23-v2.2-multianio",
+  "novedades_normativas": {
+    "ultima_revision_vigia": "2026-12-23",
+    "alertas": [
+      { "id": "SRI-IR-2027", "entidad": "SRI Ecuador", "titulo": "Tabla de Impuesto a la Renta 2027", "detalle": "Res. NAC-DGERCGC26-00000045 (21-dic-2026, IPC nov-2026: 2,001345%). Base exenta $12.452.", "vigencia": "2027-01-01", "impacto_modulo": "Formulario 102", "estado": "PENDIENTE_APROBACION" },
+      { "id": "MDT-SBU-2027", "entidad": "Ministerio del Trabajo / IESS", "titulo": "SBU 2027: $500,00 USD", "detalle": "Decreto Ejecutivo 538. Verificar el acuerdo ministerial antes de aplicar en nómina.", "vigencia": "2027-01-01", "impacto_modulo": "Talento Humano / Nómina / IESS", "estado": "PENDIENTE_APROBACION" },
+      { "id": "MDT-2026-049", "entidad": "Ministerio del Trabajo", "titulo": "Capacitación obligatoria en igualdad salarial", "detalle": "Acuerdo Ministerial MTDH-2026-049 (30-nov-2026): 10 a 40 horas anuales. Plazo SUT ampliado al 31-ene-2027 (año 2025) y 28-feb-2027 (año 2026).", "vigencia": "2026-11-30", "impacto_modulo": "Talento Humano / SUT", "estado": "PENDIENTE_APROBACION" },
+      { "id": "SRI-2026-027", "entidad": "SRI Ecuador", "titulo": "RUC del Proveedor Tecnológico en Facturación Electrónica", "detalle": "Resolución NAC-DGERCGC26-00000027: incluir el RUC del proveedor tecnológico en la información adicional de comprobantes electrónicos desde el 01/01/2027.", "vigencia": "2027-01-01", "impacto_modulo": "Facturación Electrónica / XML", "estado": "PENDIENTE_APROBACION" }
+    ]
+  },
   "estado_archivo": "INTEGRADO: parametros_sri.json de produccion + parametros_sri-v2.json. proveedor_tecnologico.vigencia_desde conservada del original (2027-01-01). Respaldo previo en html para verificar\\respaldo_pre_v2\\.",
   "convencion": "Todo parametro con estado PENDIENTE* o CONFLICTO* debe tener activo=false y valor null hasta confrontar con texto oficial. 'verificar' = valor tomado de fuente secundaria.",
   "entidades_control": ["SRI", "SuperCias", "SuperBancos", "LOPDP", "SPDP", "UAFE", "SENAE", "IESS", "BIESS", "MDT", "INEN", "MunicipioQuito"],
@@ -40,6 +49,19 @@
       "nota": "Se conserva 2027-01-01 (JSON de produccion) por decision del contador. Fuente secundaria sugiere 2026-09-26: confrontar con el Registro Oficial antes de cambiarla."
     },
     "impuesto_renta_personas_naturales": {
+      "2025": { "base_exenta_anual_usd": 12081, "base_exenta_mensual_usd": 1006.75, "base_legal": "Res. NAC-DGERCGC24-00000041", "estado": "verificar-tramos-cargados-sin-confrontar-texto-oficial", "activo": true,
+        "tabla_tramos": [
+          { "desde": 0, "hasta": 12081, "imp_fraccion_basica": 0, "pct_excedente": 0 },
+          { "desde": 12081, "hasta": 15387, "imp_fraccion_basica": 0, "pct_excedente": 5 },
+          { "desde": 15387, "hasta": 19978, "imp_fraccion_basica": 165, "pct_excedente": 10 },
+          { "desde": 19978, "hasta": 26422, "imp_fraccion_basica": 624, "pct_excedente": 12 },
+          { "desde": 26422, "hasta": 34770, "imp_fraccion_basica": 1398, "pct_excedente": 15 },
+          { "desde": 34770, "hasta": 46089, "imp_fraccion_basica": 2650, "pct_excedente": 20 },
+          { "desde": 46089, "hasta": 61359, "imp_fraccion_basica": 4914, "pct_excedente": 25 },
+          { "desde": 61359, "hasta": 81817, "imp_fraccion_basica": 8731, "pct_excedente": 30 },
+          { "desde": 81817, "hasta": 108810, "imp_fraccion_basica": 14869, "pct_excedente": 35 },
+          { "desde": 108810, "hasta": null, "imp_fraccion_basica": 24316, "pct_excedente": 37 }
+        ] },
       "2026": { "base_exenta_anual_usd": 12208, "base_exenta_mensual_usd": 1017.33, "base_legal": "Res. NAC-DGERCGC25-00000043 (RO 2do Supl. 194, 30-dic-2025)", "estado": "verificar-copia-de-la-resolucion-en-fuente-secundaria", "activo": true,
         "tabla_tramos": [
           { "desde": 0, "hasta": 12208, "imp_fraccion_basica": 0, "pct_excedente": 0 },
@@ -53,11 +75,25 @@
           { "desde": 82679, "hasta": 109956, "imp_fraccion_basica": 15025, "pct_excedente": 35 },
           { "desde": 109956, "hasta": null, "imp_fraccion_basica": 24572, "pct_excedente": 37 }
         ] },
-      "2027": { "base_exenta_anual_usd": null, "tabla_tramos": null, "estado": "PENDIENTE-publicacion-SRI", "activo": false }
+      "2027": { "base_exenta_anual_usd": 12452, "base_exenta_mensual_usd": 1037.67, "base_legal": "Res. NAC-DGERCGC26-00000045 (21-dic-2026, IPC nov-2026: 2,001345%)", "estado": "cargado-por-contador-2026-12-23", "activo": true,
+        "tabla_tramos": [
+          { "desde": 0, "hasta": 12452, "imp_fraccion_basica": 0, "pct_excedente": 0 },
+          { "desde": 12452, "hasta": 15860, "imp_fraccion_basica": 0, "pct_excedente": 5 },
+          { "desde": 15860, "hasta": 20592, "imp_fraccion_basica": 170, "pct_excedente": 10 },
+          { "desde": 20592, "hasta": 27234, "imp_fraccion_basica": 644, "pct_excedente": 12 },
+          { "desde": 27234, "hasta": 35839, "imp_fraccion_basica": 1441, "pct_excedente": 15 },
+          { "desde": 35839, "hasta": 47507, "imp_fraccion_basica": 2731, "pct_excedente": 20 },
+          { "desde": 47507, "hasta": 63246, "imp_fraccion_basica": 5065, "pct_excedente": 25 },
+          { "desde": 63246, "hasta": 84334, "imp_fraccion_basica": 9000, "pct_excedente": 30 },
+          { "desde": 84334, "hasta": 112157, "imp_fraccion_basica": 15326, "pct_excedente": 35 },
+          { "desde": 112157, "hasta": null, "imp_fraccion_basica": 25064, "pct_excedente": 37 }
+        ] }
     },
     "gastos_personales": {
       "ejercicio": 2026,
       "canasta_familiar_basica_usd": 821.80,
+      "canasta_por_ejercicio": { "2025": 798.31, "2026": 821.80, "2027": null },
+      "canasta_por_ejercicio_nota": "2025: 798.31, INEC enero 2025 (confirmado por el contador 2026-12-23). 2027: pendiente; mientras sea null se usa 2026.",
       "canasta_referencia": "enero-2026 (Boletin SRI NAC-COM-26-006)",
       "porcentaje_rebaja": 18,
       "canastas_por_cargas": { "0": 7, "1": 9, "2": 11, "3": 14, "4": 17, "5_o_mas": 20 },
@@ -148,7 +184,9 @@
     "formulario_107": { "estado": "PENDIENTE-casilleros-no-cargados", "activo": false, "casilleros": null, "nota": "Numeracion de casilleros del F107 no verificada: cargar desde la ficha tecnica oficial; mientras tanto la estructura se genera con los nombres de campo del XSD RDEP." }
   },
   "laboral_iess": {
+    "sbu_2025_usd": 470.00,
     "sbu_2026_usd": 482.00,
+    "capacitacion_igualdad_salarial": { "base_legal": "Acuerdo Ministerial MTDH-2026-049 (30-nov-2026)", "horas_anuales_min": 10, "horas_anuales_max": 40, "plazo_sut_2025": "2027-01-31", "plazo_sut_2026": "2027-02-28", "activo": true },
     "sbu_2027_usd": 500.00,
     "sbu_2027": { "valor_usd": 500.00, "desde": "2027-01-01", "base_legal": "Decreto Ejecutivo 538 (verificar)", "estado": "PENDIENTE-acuerdo-ministerial-MDT", "activo": false },
     "decreto_sbu_2027": "Decreto Ejecutivo 538",
