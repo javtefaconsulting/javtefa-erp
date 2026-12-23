@@ -330,11 +330,8 @@
   }
   /* ---------- Formulario 102 · parámetros fiscales (parametrizables: validar con la resolución SRI vigente de cada ejercicio) ---------- */
   /* Cada fila: [límite superior del tramo, tarifa marginal del tramo]. El impuesto se acumula tramo a tramo (tabla LORTI art. 36). */
-  var IR_TABLAS = {
-    2024: [[11722, 0], [14930, 0.05], [19385, 0.10], [25638, 0.12], [33738, 0.15], [44721, 0.20], [59537, 0.25], [79388, 0.30], [105580, 0.35], [Infinity, 0.37]],
-    2025: [[12081, 0], [15387, 0.05], [19978, 0.10], [26422, 0.12], [34771, 0.15], [46086, 0.20], [61356, 0.25], [81811, 0.30], [108810, 0.35], [Infinity, 0.37]]
-  };
-  var PARAM_CFB = { 2024: 800, 2025: 815, 2026: 830, 2027: 845 };      /* Canasta Familiar Básica referencial (editable en el Bloque B) */
+  /* Tablas, canasta y rebaja: fuente única parametros_sri.json (la carga formularios-oficiales-sri.js). */
+  function PRM() { return (window.JV_FORMULARIOS_SRI && window.JV_FORMULARIOS_SRI.parametros) || { tablas: {}, cfb: {}, rebaja: 0.18 }; }
   var CFB_MULT = [7, 9, 11, 14, 17, 20];                                 /* tope total de gastos personales en CFB según N° de cargas (0..5+) */
   var RIMPE_TRAMOS = [[20000, 0], [30000, 0.01], [50000, 0.0125], [70000, 0.015], [100000, 0.0175], [200000, 0.0185], [300000, 0.02]];
   var RUBROS_GP = [
@@ -376,9 +373,19 @@
     out.sort(function (a, b) { return a.c < b.c ? -1 : 1; });
     return out;
   }
-  function tablaIR(y) { return IR_TABLAS[y] || IR_TABLAS[2025]; }
+  function tablaIR(y) {
+    var T = PRM().tablas, best = 0;
+    if (T[y]) return T[y];
+    Object.keys(T).forEach(function (k) { if (+k <= y && +k > best) best = +k; });
+    return T[best] || [[0, 0, 0], [Infinity, 0, 0]];
+  }
   function irLORTI(base, y) {
     var T = tablaIR(y), ant = 0, imp = 0, i;
+    /* con impuesto a la fracción básica: cálculo oficial por tramo */
+    if (T[0].length > 2) {
+      for (i = 0; i < T.length - 1 && base > T[i][0]; i++) ant = T[i][0];
+      return r2(T[i][2] + Math.max(0, base - ant) * T[i][1]);
+    }
     for (i = 0; i < T.length; i++) { if (base <= ant) break; imp += (Math.min(base, T[i][0]) - ant) * T[i][1]; ant = T[i][0]; }
     return r2(imp);
   }
@@ -418,11 +425,11 @@
     /* Bloque B */
     var c684 = g('c684'), c685 = g('c685'), c689 = sum(c684, c685);
     var cargas = Math.max(0, parseInt(cfg.c767, 10) || 0), cat = cfg.c768 === 'SI', c771 = Math.max(0, parseInt(cfg.c771, 10) || 0);
-    var gp = gpRubros(d, a), fb = tablaIR(ay)[0][0], cfb = cfg.cfb > 0 ? r2(cfg.cfb) : (PARAM_CFB[ay] || PARAM_CFB[2026]), fc = cat ? 2 : 1;
+    var gp = gpRubros(d, a), fb = tablaIR(ay)[0][0], cfb = cfg.cfb > 0 ? r2(cfg.cfb) : (PRM().cfb[ay] || PRM().cfb[2026] || 0), fc = cat ? 2 : 1;
     var capR = { '773': 0.325 * fb, '774': 1.3 * fb * fc, '775': 0.325 * fb, '776': 0.325 * fb, '777': 0.325 * fb, '796': 0.325 * fb }, rub = {}, ded = 0, tGP = 0;
     RUBROS_GP.forEach(function (r) { var v = sum(gp.m[r[0]] || 0, g('x' + r[0])); rub[r[0]] = v; tGP = sum(tGP, v); ded = sum(ded, Math.min(v, capR[r[0]])); });
     var capTot = r2(CFB_MULT[Math.min(cargas, 5)] * cfb * fc), ingGrav = oblig ? sum(C.tI, c659) : c659, lim50 = r2(ingGrav * 0.5);
-    var dedTot = r2(Math.max(0, Math.min(ded, capTot, lim50))), c828 = rim ? 0 : r2(dedTot * 0.20);
+    var dedTot = r2(Math.max(0, Math.min(ded, capTot, lim50))), c828 = rim ? 0 : r2(dedTot * PRM().rebaja);
 
     /* Bloque E · conciliación (solo obligados) */
     var conc = null, baseConc = 0;
@@ -475,7 +482,7 @@
     S.B.push({ c: '', t: 'Canasta Familiar Básica aplicada (referencial · editable)', v: cfb, e: 'cfb' });
     S.B.push({ c: '', t: 'Límite total deducible (' + cargas + ' carga(s) × CFB; máximo 50% de ingresos gravados)', v: Math.min(capTot, lim50) });
     S.B.push({ c: '', t: 'Gastos personales deducibles tras límites por rubro y total', v: dedTot });
-    S.B.push({ c: '828', t: 'Rebaja por gastos personales (20% del deducible' + (rim ? ' · no aplica en RIMPE' : '') + ')', v: c828, tot: 1 });
+    S.B.push({ c: '828', t: 'Rebaja por gastos personales (' + Math.round(PRM().rebaja * 100) + '% del deducible' + (rim ? ' · no aplica en RIMPE' : '') + ')', v: c828, tot: 1 });
 
     S.C = [H('Base imponible e impuesto causado'),
       { c: '832', t: 'Base imponible gravada' + (oblig ? ' (Bloque A neto + base de conciliación tributaria)' : ' (659 − 669)'), v: base832, tot: 1 },
@@ -558,7 +565,7 @@
   function vF102(c, d, s, L) {
     var a = Y(), K = calc102(c, d, s, L, a), cfg = K.cfg, rim = K.rim, oblig = K.oblig;
     var aviso = (K.ingERP > 300000 && !oblig) ? box('⚠️ Ingresos del año superiores a $300.000: active "Obligado a llevar contabilidad".', '#fef3c7') : '';
-    var aviso2 = K.ay > 2025 ? box('ℹ️ Tabla del Impuesto a la Renta y CFB de ' + a + ': parámetros referenciales (se usa la tabla 2025). Valide contra la resolución SRI o use el impuesto manual del Cas. 839/827.', '#fef3c7') : '';
+    var aviso2 = !PRM().tablas[K.ay] ? box('⚠️ No hay parámetros cargados para ' + a + ' (parametros_sri.json). No use este cálculo.', '#fef3c7') : '';
     var aviso3 = K.rev ? box('⚠️ ' + K.rev + ' compra(s) en REVISAR no incluidas en el cruce.', '#fef3c7') : '';
     var ctl = '<div class="flex flex-wrap gap-3 items-center mb-2"><label class="text-xs">Régimen: <select class="inp text-xs" data-act="reg" data-ctx="' + a + '">' + opts([['AUTO', 'Automático (' + (rim ? 'RIMPE Emprendedor' : 'General') + ')'], ['GENERAL', 'General'], ['RIMPE', 'RIMPE Emprendedor']], cfg.reg || 'AUTO') + '</select></label>' +
       '<label class="text-xs">Ventas del ERP como: <select class="inp text-xs" data-act="txt" data-grp="f102" data-ctx="' + a + '" data-k="act"' + (oblig ? ' disabled' : '') + '>' + opts([['EMP', 'Actividad empresarial (611/631)'], ['PRO', 'Libre ejercicio profesional (612/632)'], ['ARR', 'Arriendo de inmuebles (614/634)']], K.act) + '</select></label>' +
@@ -948,7 +955,7 @@
     if (!c) { box.innerHTML = ''; return; }
     var L = c.contData && Array.isArray(c.contData.declaracionesSRI) ? c.contData.declaracionesSRI : [];
     if (!DG.anio) DG.anio = (typeof window.JVAnioFiscal === 'function' && window.JVAnioFiscal()) || new Date().getFullYear();
-    var ys = { 2025: 1, 2026: 1 };
+    var ys = { 2025: 1, 2026: 1, 2027: 1 };
     ys[DG.anio] = 1;
     L.forEach(function (o) { var p = dgPer(o.periodoFiscal); if (p) ys[p.y] = 1; });
     var anios = Object.keys(ys).map(Number).sort(), R = dgCalc(c, DG.anio), ab = DG.abierto === null ? !L.length : DG.abierto;

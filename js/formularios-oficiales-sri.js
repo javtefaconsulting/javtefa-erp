@@ -61,10 +61,11 @@
   /* ---------- parámetros oficiales 2026 (parametros_sri.json con respaldo) ---------- */
   var IR_RESP = {
     2024: [[11722, 0], [14930, 0.05], [19385, 0.10], [25638, 0.12], [33738, 0.15], [44721, 0.20], [59537, 0.25], [79388, 0.30], [105580, 0.35], [Infinity, 0.37]],
-    2025: [[12081, 0], [15387, 0.05], [19978, 0.10], [26422, 0.12], [34771, 0.15], [46086, 0.20], [61356, 0.25], [81811, 0.30], [108810, 0.35], [Infinity, 0.37]],
-    2026: [[12347, 0], [15727, 0.05], [20430, 0.10], [27023, 0.12], [35560, 0.15], [47128, 0.20], [62741, 0.25], [83656, 0.30], [111254, 0.35], [Infinity, 0.37]]
+    2025: [[12081, 0, 0], [15387, 0.05, 0], [19978, 0.10, 165], [26422, 0.12, 624], [34770, 0.15, 1398], [46089, 0.20, 2650], [61359, 0.25, 4914], [81817, 0.30, 8731], [108810, 0.35, 14869], [Infinity, 0.37, 24316]],
+    2026: [[12208, 0, 0], [15549, 0.05, 0], [20188, 0.10, 167], [26700, 0.12, 631], [35136, 0.15, 1412], [46575, 0.20, 2678], [62005, 0.25, 4965], [82679, 0.30, 8823], [109956, 0.35, 15025], [Infinity, 0.37, 24572]],
+    2027: [[12452, 0, 0], [15860, 0.05, 0], [20592, 0.10, 170], [27234, 0.12, 644], [35839, 0.15, 1441], [47507, 0.20, 2731], [63246, 0.25, 5065], [84334, 0.30, 9000], [112157, 0.35, 15326], [Infinity, 0.37, 25064]]
   };
-  var PARAM = { cfb: { 2024: 800, 2025: 815, 2026: 821.80, 2027: 821.80 }, rebaja: 0.18, tablas: { 2024: IR_RESP[2024], 2025: IR_RESP[2025], 2026: IR_RESP[2026] }, fuente: 'respaldo integrado 2026' };
+  var PARAM = { cfb: { 2024: 800, 2025: 798.31, 2026: 821.80, 2027: 821.80 }, rebaja: 0.18, tablas: { 2024: IR_RESP[2024], 2025: IR_RESP[2025], 2026: IR_RESP[2026], 2027: IR_RESP[2027] }, fuente: 'respaldo integrado 2026' };
   function tablaIR(y) {
     if (PARAM.tablas[y]) return PARAM.tablas[y];
     var best = 0; Object.keys(PARAM.tablas).forEach(function (k) { if (+k <= y && +k > best) best = +k; });
@@ -99,7 +100,23 @@
     var T = R.tablaImpuestoRenta || R.tabla_impuesto_renta || R.tablaIR || R.tabla_ir || R.impuestoRenta || R.impuesto_renta || R.tabla;
     if (Array.isArray(T)) { var t0 = parseTabla(T); if (t0) PARAM.tablas[an] = t0; }
     else if (T && typeof T === 'object') Object.keys(T).forEach(function (y) { var t1 = parseTabla(T[y]); if (t1) PARAM.tablas[+y] = t1; });
+    aplicarMultiAnio(j);
     PARAM.fuente = 'parametros_sri.json';
+  }
+  /* Tramos, canasta y rebaja por ejercicio desde tributario_sri */
+  function aplicarMultiAnio(j) {
+    var ts = j.tributario_sri || {}, ir = ts.impuesto_renta_personas_naturales || {}, gp = ts.gastos_personales || {};
+    Object.keys(ir).forEach(function (y) {
+      var p = ir[y];
+      if (!p || p.activo === false || !Array.isArray(p.tabla_tramos)) return;
+      PARAM.tablas[+y] = p.tabla_tramos.map(function (r) { return [r.hasta == null ? Infinity : +r.hasta, r.pct_excedente / 100, +r.imp_fraccion_basica]; });
+    });
+    var cfb = gp.canasta_por_ejercicio || {}, ult = 0;
+    ANIOS.forEach(function (y) {
+      if (+cfb[y] > 0) { PARAM.cfb[y] = +cfb[y]; ult = +cfb[y]; }
+      else if (ult && y > 2025) PARAM.cfb[y] = ult;
+    });
+    if (+gp.porcentaje_rebaja > 0) PARAM.rebaja = gp.porcentaje_rebaja / 100;
   }
   function cargarParam() {
     try {
@@ -285,6 +302,11 @@
   var R_ACT = [['611', '631', 'EMP', 'Actividad empresarial'], ['612', '632', 'PRO', 'Libre ejercicio profesional'], ['614', '634', 'ARR', 'Arriendo de inmuebles']];
   function irLORTI(base, y) {
     var T = tablaIR(y), ant = 0, imp = 0, i;
+    /* con impuesto a la fracción básica: cálculo oficial por tramo */
+    if (T[0].length > 2) {
+      for (i = 0; i < T.length - 1 && base > T[i][0]; i++) ant = T[i][0];
+      return r2(T[i][2] + Math.max(0, base - ant) * T[i][1]);
+    }
     for (i = 0; i < T.length; i++) { if (base <= ant) break; imp += (Math.min(base, T[i][0]) - ant) * T[i][1]; ant = T[i][0]; }
     return r2(imp);
   }
@@ -688,7 +710,7 @@
     return { form: form, key: key, F: F, M: M, cab: cab, extra: extra, post: post };
   }
   function vista(c, s, P) {
-    var F = P.F, info = 'Parámetros SRI ' + (PARAM.cfb[2026] ? '2026' : '') + ': CFB $' + fm(PARAM.cfb[2026]) + ' · rebaja ' + Math.round(PARAM.rebaja * 100) + '% · fuente: ' + PARAM.fuente;
+    var F = P.F, ej = +String(P.key).slice(0, 4), info = 'Parámetros SRI ' + ej + ': CFB $' + fm(PARAM.cfb[ej] || PARAM.cfb[2026]) + ' · rebaja ' + Math.round(PARAM.rebaja * 100) + '% · fuente: ' + PARAM.fuente;
     return '<div data-of-root data-form="' + P.form + '" data-key="' + esc(P.key) + '">' +
       '<h3 style="font-weight:700;color:' + NAVY + ';font-size:14px;margin:4px 0">' + esc(F.titulo) + ' · ' + esc(P.key) + '</h3>' +
       '<div class="of-bar"><label><input type="checkbox" data-of-sw="sim"' + (s.sim ? ' checked' : '') + '> <b>Modo simulación</b> (casilleros editables)</label>' +

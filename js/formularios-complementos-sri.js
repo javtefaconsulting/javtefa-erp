@@ -73,9 +73,9 @@
   }
   function legacy(c) { var f = c && c.contData && c.contData.formSRI; return (f && f.ruc === idCli(c)) ? f : null; }
   function PARAMS() { return (window.JV_FORMULARIOS_SRI && window.JV_FORMULARIOS_SRI.parametros) || null; }
-  function cfbDe(y) { var P = PARAMS(); return (P && P.cfb && P.cfb[y]) || { 2024: 800, 2025: 815, 2026: 821.80, 2027: 821.80 }[y] || 821.80; }
+  function cfbDe(y) { var P = PARAMS(); return (P && P.cfb && P.cfb[y]) || { 2024: 800, 2025: 798.31, 2026: 821.80, 2027: 821.80 }[y] || 821.80; }
   function fbDe(y) {
-    var P = PARAMS(), T = P && P.tablas, best = 0, fb = { 2024: 11722, 2025: 12081, 2026: 12347 };
+    var P = PARAMS(), T = P && P.tablas, best = 0, fb = { 2024: 11722, 2025: 12081, 2026: 12208, 2027: 12452 };
     if (T) { Object.keys(T).forEach(function (k) { if (+k <= y && +k > best) best = +k; }); if (best && T[best] && T[best][0]) return T[best][0][0]; }
     return fb[y] || fb[2026];
   }

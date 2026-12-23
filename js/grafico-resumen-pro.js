@@ -244,11 +244,15 @@
       if (f) set[f.y] = true;
     });
     var years = Object.keys(set).map(Number).sort(function (a, b) { return a - b; });
-    var key = years.join(',');
+    var key = 'k' + years.join(',');
+    /* 2025, 2026 y 2027 siempre disponibles; el año por defecto sigue siendo el último con datos */
+    var opciones = years.slice();
+    [2025, 2026, 2027].forEach(function (y) { if (!set[y]) opciones.push(y); });
+    opciones.sort(function (a, b) { return a - b; });
     if (key !== state.yearsKey) {
       state.yearsKey = key;
       ui.selY.innerHTML = '';
-      years.forEach(function (y) {
+      opciones.forEach(function (y) {
         var o = document.createElement('option');
         o.value = String(y); o.textContent = String(y);
         ui.selY.appendChild(o);
@@ -256,7 +260,7 @@
       var oa = document.createElement('option');
       oa.value = 'all'; oa.textContent = 'Todos los años';
       ui.selY.appendChild(oa);
-      if (!state.year || (state.year !== 'all' && !set[state.year])) {
+      if (!state.year || (state.year !== 'all' && opciones.indexOf(+state.year) < 0)) {
         state.year = years.length ? String(years[years.length - 1]) : 'all';
       }
     }
