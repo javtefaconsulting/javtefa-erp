@@ -5,7 +5,7 @@
        06 guias de remision emitidas|recibidas · 07 comprobantes de retencion emitidos|recibidos. Emitido si el RUC emisor es el del cliente; recibido si el cliente es el receptor.
        Lo ya archivado con la estructura anterior se queda donde está (no se mueve ni se duplica). Códigos desconocidos y liquidaciones recibidas → PENDIENTES_CLASIFICAR.
    Carpeta del cliente: maestro del ERP por RUC → coincidencia inteligente con subcarpetas reales → carpeta nueva solo si no hay ninguna.
-   Si al llegar un lote la carpeta raíz no está vinculada o autorizada, se muestra un aviso con botón para elegirla; el lote queda en cola (IndexedDB) y se archiva al instante. Solo agrega: nunca borra ni reemplaza comprobantes.
+   Si al llegar un lote la carpeta raíz no está vinculada o autorizada, se muestra un aviso con botón para elegirla; el lote queda en cola (IndexedDB) y se archiva al instante. La clave de acceso (49 dígitos) es el identificador único: si ya está en xml, ride o txt, en esa carpeta no se crea otra copia ni versión. Nunca borra; solo reescribe un archivo vacío o corrupto (< 100 bytes).
    Recepción: escucha 'XML_LOTE' en fase de captura (no la corta el stopImmediatePropagation de comprobantes-sri-completos.js) y expone window.JV_SRI_ARCHIVADOR.recibirLote(lote) para importaciones manuales; lotes dejados en window.__JV_SRI_LOTES se recogen solos.
    Respaldo: cada XML 03-07 (y su RIDE PDF) del cliente se conserva en IndexedDB ('fuente:<ident>'); el botón «Archivar en DECLARACIONES SRI» los archiva retroactivamente junto con los XML que elija el usuario. */
 (function () {
@@ -173,6 +173,17 @@
     return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', b))).map(function (x) { return x.toString(16).padStart(2, '0'); }).join('');
   }
   function sub(dir, n) { return dir.getDirectoryHandle(n, { create: true }); }
+  async function listar(dir) { var l = []; for await (var n of dir.keys()) l.push(n); return l; }
+  /* Archivos de una clave en una carpeta: ok = uno válido (>= 100 bytes); roto = uno vacío o corrupto, si no hay válido */
+  async function porClave(dir, nombres, clave, re) {
+    var roto = null;
+    for (var n of nombres) {
+      if (n.indexOf(clave) < 0 || !re.test(n)) continue;
+      if ((await (await dir.getFileHandle(n)).getFile()).size >= 100) return { ok: n, roto: null };
+      roto = roto || n;
+    }
+    return { ok: null, roto: roto };
+  }
 
   /* ¿La clave ya está archivada en una carpeta de la estructura anterior? (mismo año y mes). Solo lee: no crea nada. */
   async function ramaPrevia(base, x) {
@@ -192,22 +203,23 @@
   async function pendientes(base, lista, r) {
     if (!lista.length) return;
     var dp, nombres = [];
-    try { dp = await sub(base, 'PENDIENTES_CLASIFICAR'); for await (var n of dp.keys()) nombres.push(n); }
+    try { dp = await sub(base, 'PENDIENTES_CLASIFICAR'); nombres = await listar(dp); }
     catch (e) { r.avisos.push('No se pudo abrir PENDIENTES_CLASIFICAR: ' + e.message); return; }
     for (var x of lista) {
       try {
-        var h = await sha(x.bytes), igual = null, nom, cand = nombres.filter(function (q) { return q.indexOf(x.clave) >= 0 && /\.xml$/i.test(q); });
-        for (var q of cand) if (await sha((await archivo(dp, q)) || new Uint8Array()) === h) igual = q;
-        if (igual) { nom = igual; r.ya++; }
+        var cx = await porClave(dp, nombres, x.clave, /\.xml$/i), nom = cx.ok;
+        if (nom) r.ya++;
         else {
-          nom = cand.length ? x.base + '_v' + h.slice(0, 8) + '.xml' : x.base + '.xml';
+          var h = await sha(x.bytes);
+          nom = cx.roto || x.base + '.xml';
           await grabar(dp, nom, x.bytes);
           if (await sha(await archivo(dp, nom)) !== h) throw new Error('Hash no coincide al grabar ' + nom);
           nombres.push(nom); r.pend++;
-          if (x.linea) await grabar(dp, nom.replace(/\.xml$/i, '.txt'), (x.cab ? x.cab + '\r\n' : '') + x.linea);
         }
-        var pn = nom.replace(/\.xml$/i, '.pdf');
-        if (x.pdf && !(await archivo(dp, pn))) { await grabar(dp, pn, x.pdf); r.pdfs++; }
+        var ct = await porClave(dp, nombres, x.clave, /\.txt$/i);
+        if (x.linea && !ct.ok) { var tn = ct.roto || nom.replace(/\.xml$/i, '.txt'); await grabar(dp, tn, (x.cab ? x.cab + '\r\n' : '') + x.linea); nombres.push(tn); }
+        var cp = await porClave(dp, nombres, x.clave, /\.pdf$/i);
+        if (x.pdf && !cp.ok) { var pn = cp.roto || nom.replace(/\.xml$/i, '.pdf'); await grabar(dp, pn, x.pdf); nombres.push(pn); r.pdfs++; }
       } catch (e) { r.avisos.push('PENDIENTES_CLASIFICAR no guardó ' + x.clave + ': ' + e.message); }
     }
   }
@@ -237,35 +249,41 @@
       for (var p of g.split('/')) d = await sub(d, p);
       var dx = await sub(d, 'xml'), dr = await sub(d, 'ride'), dt = await sub(d, 'txt');
       var prev = await archivo(d, MAN), man = prev ? JSON.parse(new TextDecoder().decode(prev)) : { comprobantes: {} };
-      var nombres = [], filas = [], lineas = [];
-      for await (var n of dx.keys()) nombres.push(n);
+      var nombres = await listar(dx), enRide = await listar(dr), enTxt = await listar(dt);
       for (var x of grupos[g]) {
-        /* Dedupe: misma clave + mismo SHA-256 = idéntico (se conserva intacto); clave igual con hash distinto = versión nueva junto a la original */
-        var reg = man.comprobantes[x.clave], h = await sha(x.bytes), igual = null, alt = false, nom, cambio = false, hs = {};
-        var cand = nombres.filter(function (q) { return q.indexOf(x.clave) >= 0 && /\.xml$/i.test(q); });
-        for (var q of cand) {
-          var hq = hs[q] = await sha((await archivo(dx, q)) || new Uint8Array());
-          if (hq === h) igual = q;
-          if (reg && q === reg.archivo && hq !== reg.sha256) alt = true;
-        }
-        if (alt) { r.avisos.push('ALTERADA en disco: ' + x.clave); continue; }
-        if (igual) { nom = igual; r.ya++; }
-        else {
-          if (!cand.length && reg && reg.sha256 !== h) { r.avisos.push('FALTA el XML y el recibido no coincide con el manifiesto: ' + x.clave); continue; }
-          nom = cand.length ? x.base + '_v' + h.slice(0, 8) + '.xml' : x.base + '.xml';
+        /* Dedupe solo por clave de acceso: el contenido recibido no se compara */
+        var reg = man.comprobantes[x.clave], cx = await porClave(dx, nombres, x.clave, /\.xml$/i), nom = cx.ok, h;
+        if (nom) {
+          r.ya++;
+          /* integridad: el archivo del manifiesto debe seguir igual en disco */
+          if (reg && nombres.indexOf(reg.archivo) >= 0) {
+            var enDisco = await archivo(dx, reg.archivo);
+            if (enDisco && enDisco.length >= 100 && await sha(enDisco) !== reg.sha256) r.avisos.push('ALTERADA en disco: ' + x.clave);
+          }
+          h = await sha(await archivo(dx, nom));
+        } else {
+          h = await sha(x.bytes);
+          if (!cx.roto && reg && reg.sha256 !== h) { r.avisos.push('FALTA el XML y el recibido no coincide con el manifiesto: ' + x.clave); continue; }
+          nom = cx.roto || x.base + '.xml';
           await grabar(dx, nom, x.bytes);
           if (await sha(await archivo(dx, nom)) !== h) throw new Error('Hash no coincide al grabar ' + nom);
-          nombres.push(nom); r.nuevas++; filas.push(x.fila); if (x.linea) lineas.push(x.linea);
-          if (cand.length) r.avisos.push('Misma clave con contenido distinto: se agregó como versión nueva y la original queda intacta: ' + x.clave);
+          nombres.push(nom); r.nuevas++;
+          if (cx.roto) {
+            r.avisos.push('XML vacío o corrupto reemplazado: ' + x.clave);
+            if (reg) { reg.archivo = nom; reg.sha256 = h; }
+          }
         }
-        var rn = nom.replace(/\.xml$/i, '.html'), pn = nom.replace(/\.xml$/i, '.pdf'), tn = nom.replace(/\.xml$/i, '.txt');
         r.rutas[x.clave] = [r.carpeta].concat(x.ruta, nom).join('\\');
-        if (x.pdf) { if (!(await archivo(dr, pn))) { await grabar(dr, pn, x.pdf); r.pdfs++; } } /* RIDE oficial (PDF) del SRI */
-        else if (!(await archivo(dr, rn))) await grabar(dr, rn, ride(x));                        /* sin PDF: representación generada desde el XML */
-        if (!(await archivo(dt, tn))) { await grabar(dt, tn, CAB.join('\t') + '\r\n' + (x.linea || fila2txt(x.fila))); r.txts++; } /* TXT propio de cada comprobante */
-        if (!reg) { reg = man.comprobantes[x.clave] = { archivo: igual || cand[0] || nom, sha256: igual || !cand.length ? h : hs[cand[0]], archivado: new Date().toISOString(), codDoc: x.tp, direccion: x.rol }; cambio = true; }
-        if (!igual && cand.length) { (reg.versiones = reg.versiones || []).push({ archivo: nom, sha256: h, archivado: new Date().toISOString() }); cambio = true; }
-        if (cambio) await grabar(d, MAN, JSON.stringify(man, null, 2));
+        var baseNom = nom.replace(/\.xml$/i, '');
+        var cr = await porClave(dr, enRide, x.clave, /\.(pdf|html)$/i);
+        if (!cr.ok) { /* RIDE oficial (PDF) del SRI; sin PDF, representación generada desde el XML */
+          var ext = x.pdf ? '.pdf' : '.html', rn = cr.roto && cr.roto.toLowerCase().endsWith(ext) ? cr.roto : baseNom + ext;
+          await grabar(dr, rn, x.pdf || ride(x)); enRide.push(rn); if (x.pdf) r.pdfs++;
+        }
+        var ct = await porClave(dt, enTxt, x.clave, /\.txt$/i);
+        if (!ct.ok) { var tn = ct.roto || baseNom + '.txt'; await grabar(dt, tn, CAB.join('\t') + '\r\n' + (x.linea || fila2txt(x.fila))); enTxt.push(tn); r.txts++; } /* TXT propio de cada comprobante */
+        if (!reg) man.comprobantes[x.clave] = { archivo: nom, sha256: h, archivado: new Date().toISOString(), codDoc: x.tp, direccion: x.rol };
+        if (!reg || cx.roto) await grabar(d, MAN, JSON.stringify(man, null, 2));
       }
     }
     await pendientes(base, aparte, r);
@@ -333,7 +351,7 @@
     try {
       var r = await (navigator.locks ? navigator.locks.request('jv-archivo', tarea) : tarea());
       try { await ubicar(c, r.rutas); } catch (e) {}
-      var m = 'Archivo SRI · ' + c.nombre + (r.carpeta ? ' → «' + r.carpeta + '»' : '') + ': ' + r.nuevas + ' nuevos archivados · ' + r.ya + ' idénticos omitidos (ya preservados)' + (r.pdfs ? ' · ' + r.pdfs + ' RIDE (PDF)' : '') + (r.txts ? ' · ' + r.txts + ' TXT' : '') + (r.pend ? ' · ' + r.pend + ' a PENDIENTES_CLASIFICAR' : '');
+      var m = 'Archivo SRI · ' + c.nombre + (r.carpeta ? ' → «' + r.carpeta + '»' : '') + ': ' + r.nuevas + ' nuevos archivados · ' + r.ya + ' ya existentes por clave de acceso omitidos' + (r.pdfs ? ' · ' + r.pdfs + ' RIDE (PDF)' : '') + (r.txts ? ' · ' + r.txts + ' TXT' : '') + (r.pend ? ' · ' + r.pend + ' a PENDIENTES_CLASIFICAR' : '');
       try { bit('Archivador SRI', m + ' · ' + r.avisos.length + ' aviso(s)'); } catch (e) {}
       if (r.avisos.length) alert(m + '\n\n' + r.avisos.slice(0, 15).join('\n') + (r.avisos.length > 15 ? '\n… y ' + (r.avisos.length - 15) + ' más' : '')); else say(m);
       if (ack) try { window.postMessage({ source: 'JAVTEFA_ERP', type: 'ACK', estado: 'ARCHIVADO', resumen: m }, '*'); } catch (e) {}
