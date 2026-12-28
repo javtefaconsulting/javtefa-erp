@@ -77,7 +77,7 @@ tailwind.config={theme:{extend:{colors:{navy:{50:'#f0f4f8',100:'#d9e2ec',200:'#b
         <a class="nav-a" data-s="firmas" onclick="navFirm(event,'firmas')"><i class="fas fa-signature"></i> Firmas Electrónicas</a>
         <a class="nav-a" data-s="reportes" onclick="navFirm(event,'reportes')"><i class="fas fa-chart-bar"></i> Reportes</a>
         <a class="nav-a" data-s="auditoria" onclick="navFirm(event,'auditoria');setTimeout(rBit,30)"><i class="fas fa-shield-halved"></i> Control / Auditoría</a>
-        <a class="nav-a" data-s="perfil" onclick="navFirm(event,'perfil');setTimeout(()=>{try{rUsuarios()}catch(e){}},40)"><i class="fas fa-building"></i> Perfil del Despacho</a>
+        <a class="nav-a" data-s="perfil" onclick="navFirm(event,'perfil');setTimeout(function(){try{rUsuarios()}catch(e){}},40)"><i class="fas fa-building"></i> Perfil del Despacho</a>
         <a class="nav-a" data-s="backup" onclick="navFirm(event,'backup');setTimeout(actualizarPanelBackup,50)"><i class="fas fa-database"></i> Copia de seguridad</a>
         <a class="nav-a" data-s="integridad" onclick="navFirm(event,'integridad');setTimeout(rIntegridadDespacho,40)"><i class="fas fa-stethoscope"></i> Integridad ERP</a>
         <a class="nav-a" data-s="comparativo" onclick="navFirm(event,'comparativo');setTimeout(rComparativoClientes,40)"><i class="fas fa-chart-line"></i> Comparativo clientes</a>
@@ -2903,6 +2903,28 @@ if(!M||typeof M.montarPanel!=='function'){h.textContent='Módulo no cargado: rev
 h.innerHTML='';M.montarPanel(h)}})();
 </script>
 <script src="js/modulos-01-tributario-sri.js"></script>
+<script id="jv-sbu-nomina">
+window.addEventListener('load', function () {
+  fetch(window.JAVTEFA_PARAMS_URL || 'parametros_sri.json', { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (j) {
+      var L = j.laboral_iess || {};
+      for (var y = new Date().getFullYear(); y >= 2025; y--) {
+        var v = L['sbu_' + y + '_usd'], o = L['sbu_' + y];
+        if (!v || (o && o.activo === false)) continue;
+        var n = document.getElementById('nSueldo');
+        if (n && n.value === n.defaultValue) n.value = v;
+        document.querySelectorAll('p.page-sub').forEach(function (p) {
+          p.textContent = p.textContent.replace(/SBU 20\d\d: \$\d+/, 'SBU ' + y + ': $' + v);
+        });
+        return;
+      }
+    })
+    .catch(function (e) { console.warn('SBU nómina', e); });
+});
+</script>
+<script src="js/nomina-anio-fiscal.js"></script>
+<script src="js/puente-import-guias.js"></script>
 </body>
 <script src="js/modulos-02-caja-ventas.js"></script>
 <script src="js/modulos-03-tributario-sri.js"></script>
@@ -3006,6 +3028,8 @@ h.innerHTML='';M.montarPanel(h)}})();
 <script src="js/seguridad-lopdp-sesion.js?v=10.25-1216"></script>
 <script src="js/formularios-y-cruce-retenciones.js?v=10.25-1225"></script>
 <script src="js/formularios-oficiales-sri.js?v=10.25-1224"></script>
+<script src="js/cruce-retenciones-ats.js"></script>
+<script src="js/enlace-conciliacion.js"></script>
 <script src="js/formularios-complementos-sri.js?v=10.25-1225"></script>
 <script src="js/sync-nube-chunked.js?v=10.25-1220"></script>
 <script src="js/grafico-resumen-pro.js?v=10.25-1224"></script>
