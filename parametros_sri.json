@@ -3,42 +3,135 @@
   "novedades_normativas": {
     "ultima_revision_vigia": "2026-12-23",
     "alertas": [
-      { "id": "SRI-IR-2027", "entidad": "SRI Ecuador", "titulo": "Tabla de Impuesto a la Renta 2027", "detalle": "Res. NAC-DGERCGC26-00000045 (21-dic-2026, IPC nov-2026: 2,001345%). Base exenta $12.452.", "vigencia": "2027-01-01", "impacto_modulo": "Formulario 102", "estado": "PENDIENTE_APROBACION" },
-      { "id": "MDT-SBU-2027", "entidad": "Ministerio del Trabajo / IESS", "titulo": "SBU 2027: $500,00 USD", "detalle": "Decreto Ejecutivo 538. Verificar el acuerdo ministerial antes de aplicar en nómina.", "vigencia": "2027-01-01", "impacto_modulo": "Talento Humano / Nómina / IESS", "estado": "PENDIENTE_APROBACION" },
-      { "id": "MDT-2026-049", "entidad": "Ministerio del Trabajo", "titulo": "Capacitación obligatoria en igualdad salarial", "detalle": "Acuerdo Ministerial MTDH-2026-049 (30-nov-2026): 10 a 40 horas anuales. Plazo SUT ampliado al 31-ene-2027 (año 2025) y 28-feb-2027 (año 2026).", "vigencia": "2026-11-30", "impacto_modulo": "Talento Humano / SUT", "estado": "PENDIENTE_APROBACION" },
-      { "id": "SRI-2026-027", "entidad": "SRI Ecuador", "titulo": "RUC del Proveedor Tecnológico en Facturación Electrónica", "detalle": "Resolución NAC-DGERCGC26-00000027: incluir el RUC del proveedor tecnológico en la información adicional de comprobantes electrónicos desde el 01/01/2027.", "vigencia": "2027-01-01", "impacto_modulo": "Facturación Electrónica / XML", "estado": "PENDIENTE_APROBACION" }
+      {
+        "id": "SRI-IR-2027",
+        "entidad": "SRI Ecuador",
+        "titulo": "Tabla de Impuesto a la Renta 2027",
+        "detalle": "Res. NAC-DGERCGC26-00000045 (21-dic-2026, IPC nov-2026: 2,001345%). Base exenta $12.452.",
+        "vigencia": "2027-01-01",
+        "impacto_modulo": "Formulario 102",
+        "estado": "PENDIENTE_APROBACION"
+      },
+      {
+        "id": "MDT-SBU-2027",
+        "entidad": "Ministerio del Trabajo / IESS",
+        "titulo": "SBU 2027: $500,00 USD",
+        "detalle": "Decreto Ejecutivo 538. Verificar el acuerdo ministerial antes de aplicar en nómina.",
+        "vigencia": "2027-01-01",
+        "impacto_modulo": "Talento Humano / Nómina / IESS",
+        "estado": "PENDIENTE_APROBACION"
+      },
+      {
+        "id": "MDT-2026-049",
+        "entidad": "Ministerio del Trabajo",
+        "titulo": "Capacitación obligatoria en igualdad salarial",
+        "detalle": "Acuerdo Ministerial MTDH-2026-049 (30-nov-2026): 10 a 40 horas anuales. Plazo SUT ampliado al 31-ene-2027 (año 2025) y 28-feb-2027 (año 2026).",
+        "vigencia": "2026-11-30",
+        "impacto_modulo": "Talento Humano / SUT",
+        "estado": "PENDIENTE_APROBACION"
+      },
+      {
+        "id": "SRI-2026-027",
+        "entidad": "SRI Ecuador",
+        "titulo": "RUC del Proveedor Tecnológico en Facturación Electrónica",
+        "detalle": "Resolución NAC-DGERCGC26-00000027: incluir el RUC del proveedor tecnológico en la información adicional de comprobantes electrónicos desde el 01/01/2027.",
+        "vigencia": "2027-01-01",
+        "impacto_modulo": "Facturación Electrónica / XML",
+        "estado": "PENDIENTE_APROBACION"
+      }
     ]
   },
   "estado_archivo": "INTEGRADO: parametros_sri.json de produccion + parametros_sri-v2.json. proveedor_tecnologico.vigencia_desde conservada del original (2027-01-01). Respaldo previo en html para verificar\\respaldo_pre_v2\\.",
   "convencion": "Todo parametro con estado PENDIENTE* o CONFLICTO* debe tener activo=false y valor null hasta confrontar con texto oficial. 'verificar' = valor tomado de fuente secundaria.",
-  "entidades_control": ["SRI", "SuperCias", "SuperBancos", "LOPDP", "SPDP", "UAFE", "SENAE", "IESS", "BIESS", "MDT", "INEN", "MunicipioQuito"],
+  "entidades_control": [
+    "SRI",
+    "SuperCias",
+    "SuperBancos",
+    "LOPDP",
+    "SPDP",
+    "UAFE",
+    "SENAE",
+    "IESS",
+    "BIESS",
+    "MDT",
+    "INEN",
+    "MunicipioQuito"
+  ],
   "tributario_sri": {
     "iva_general": 15,
     "codigo_iva_vigente": "4",
     "tarifas_iva": [
-      { "codigo": "0", "porcentaje": 0, "descripcion": "0%" },
-      { "codigo": "2", "porcentaje": 12, "descripcion": "12% (Histórico)" },
-      { "codigo": "4", "porcentaje": 15, "descripcion": "15% Vigente" },
-      { "codigo": "5", "porcentaje": 5, "descripcion": "5% Materiales de Construcción" },
-      { "codigo": "6", "porcentaje": 0, "descripcion": "No Objeto de Impuesto" },
-      { "codigo": "7", "porcentaje": 0, "descripcion": "Exento de IVA" }
+      {
+        "codigo": "0",
+        "porcentaje": 0,
+        "descripcion": "0%"
+      },
+      {
+        "codigo": "2",
+        "porcentaje": 12,
+        "descripcion": "12% (Histórico)"
+      },
+      {
+        "codigo": "4",
+        "porcentaje": 15,
+        "descripcion": "15% Vigente"
+      },
+      {
+        "codigo": "5",
+        "porcentaje": 5,
+        "descripcion": "5% Materiales de Construcción"
+      },
+      {
+        "codigo": "6",
+        "porcentaje": 0,
+        "descripcion": "No Objeto de Impuesto"
+      },
+      {
+        "codigo": "7",
+        "porcentaje": 0,
+        "descripcion": "Exento de IVA"
+      }
     ],
     "tipos_documento": {
-      "factura": "01", "liquidaciondecompra": "03", "notadecredito": "04", "notacredito": "04",
-      "notadedebito": "05", "notadebito": "05", "guiaderemision": "06", "guiaremision": "06",
-      "comprobantederetencion": "07", "retencion": "07"
+      "factura": "01",
+      "liquidaciondecompra": "03",
+      "notadecredito": "04",
+      "notacredito": "04",
+      "notadedebito": "05",
+      "notadebito": "05",
+      "guiaderemision": "06",
+      "guiaremision": "06",
+      "comprobantederetencion": "07",
+      "retencion": "07"
     },
-    "bancarizacion_minimo_usd": 500.00,
+    "bancarizacion_minimo_usd": 500,
     "consumidor_final": {
       "identificacion": "9999999999999",
       "permite_anulacion": false,
       "permite_nota_credito": false,
       "base_legal": "Resolución SRI vigente - Inmutabilidad de comprobantes a Consumidor Final; Res. NAC-DGERCGC25-00000017 (fuente secundaria)",
       "estado": "verificar",
-      "tope_usd": { "general": 50.00, "rimpe_emprendedor": 50.00, "rimpe_negocio_popular": 200.00, "estado": "verificar", "activo": true, "nota": "Confrontar con el Reglamento de Comprobantes de Venta" }
+      "tope_usd": {
+        "general": 50,
+        "rimpe_emprendedor": 50,
+        "rimpe_negocio_popular": 200,
+        "estado": "verificar",
+        "activo": true,
+        "nota": "Confrontar con el Reglamento de Comprobantes de Venta"
+      }
     },
-    "transmision_inmediata": { "activo": true, "desde": "2026-01-01", "base_legal": "NAC-DGERCGC25-00000017", "estado": "verificar" },
-    "iva_declaracion_con_pago_total": { "activo": true, "desde": "2026-06-01", "base_legal": "NAC-DGERCGC26-00000016", "estado": "verificar" },
+    "transmision_inmediata": {
+      "activo": true,
+      "desde": "2026-01-01",
+      "base_legal": "NAC-DGERCGC25-00000017",
+      "estado": "verificar"
+    },
+    "iva_declaracion_con_pago_total": {
+      "activo": true,
+      "desde": "2026-06-01",
+      "base_legal": "NAC-DGERCGC26-00000016",
+      "estado": "verificar"
+    },
     "proveedor_tecnologico": {
       "resolucion": "NAC-DGERCGC26-00000027",
       "obligatorio_info_adicional": true,
@@ -49,56 +142,288 @@
       "nota": "Se conserva 2027-01-01 (JSON de produccion) por decision del contador. Fuente secundaria sugiere 2026-09-26: confrontar con el Registro Oficial antes de cambiarla."
     },
     "impuesto_renta_personas_naturales": {
-      "2025": { "base_exenta_anual_usd": 12081, "base_exenta_mensual_usd": 1006.75, "base_legal": "Res. NAC-DGERCGC24-00000041", "estado": "verificar-tramos-cargados-sin-confrontar-texto-oficial", "activo": true,
+      "2020": {
+        "base_exenta_anual_usd": 11315,
+        "base_exenta_mensual_usd": 942.92,
+        "base_legal": "PENDIENTE: registrar la resolución del SRI",
+        "estado": "historico-sin-tramos-pendiente-de-verificar",
+        "activo": false,
+        "tabla_tramos": []
+      },
+      "2021": {
+        "base_exenta_anual_usd": 11212,
+        "base_exenta_mensual_usd": 934.33,
+        "base_legal": "PENDIENTE: registrar la resolución del SRI",
+        "estado": "historico-sin-tramos-pendiente-de-verificar",
+        "activo": false,
+        "tabla_tramos": []
+      },
+      "2022": {
+        "base_exenta_anual_usd": 11310,
+        "base_exenta_mensual_usd": 942.5,
+        "base_legal": "PENDIENTE: registrar la resolución del SRI",
+        "estado": "historico-sin-tramos-pendiente-de-verificar",
+        "activo": false,
+        "tabla_tramos": []
+      },
+      "2023": {
+        "base_exenta_anual_usd": 11722,
+        "base_exenta_mensual_usd": 976.83,
+        "base_legal": "PENDIENTE: registrar la resolución del SRI",
+        "estado": "historico-sin-tramos-pendiente-de-verificar",
+        "activo": false,
+        "tabla_tramos": []
+      },
+      "2024": {
+        "base_exenta_anual_usd": 11902,
+        "base_exenta_mensual_usd": 991.83,
+        "base_legal": "PENDIENTE: registrar la resolución del SRI",
+        "estado": "historico-sin-tramos-pendiente-de-verificar",
+        "activo": false,
+        "tabla_tramos": []
+      },
+      "2025": {
+        "base_exenta_anual_usd": 12081,
+        "base_exenta_mensual_usd": 1006.75,
+        "base_legal": "Res. NAC-DGERCGC24-00000041",
+        "estado": "verificar-tramos-cargados-sin-confrontar-texto-oficial",
+        "activo": true,
         "tabla_tramos": [
-          { "desde": 0, "hasta": 12081, "imp_fraccion_basica": 0, "pct_excedente": 0 },
-          { "desde": 12081, "hasta": 15387, "imp_fraccion_basica": 0, "pct_excedente": 5 },
-          { "desde": 15387, "hasta": 19978, "imp_fraccion_basica": 165, "pct_excedente": 10 },
-          { "desde": 19978, "hasta": 26422, "imp_fraccion_basica": 624, "pct_excedente": 12 },
-          { "desde": 26422, "hasta": 34770, "imp_fraccion_basica": 1398, "pct_excedente": 15 },
-          { "desde": 34770, "hasta": 46089, "imp_fraccion_basica": 2650, "pct_excedente": 20 },
-          { "desde": 46089, "hasta": 61359, "imp_fraccion_basica": 4914, "pct_excedente": 25 },
-          { "desde": 61359, "hasta": 81817, "imp_fraccion_basica": 8731, "pct_excedente": 30 },
-          { "desde": 81817, "hasta": 108810, "imp_fraccion_basica": 14869, "pct_excedente": 35 },
-          { "desde": 108810, "hasta": null, "imp_fraccion_basica": 24316, "pct_excedente": 37 }
-        ] },
-      "2026": { "base_exenta_anual_usd": 12208, "base_exenta_mensual_usd": 1017.33, "base_legal": "Res. NAC-DGERCGC25-00000043 (RO 2do Supl. 194, 30-dic-2025)", "estado": "verificar-copia-de-la-resolucion-en-fuente-secundaria", "activo": true,
+          {
+            "desde": 0,
+            "hasta": 12081,
+            "imp_fraccion_basica": 0,
+            "pct_excedente": 0
+          },
+          {
+            "desde": 12081,
+            "hasta": 15387,
+            "imp_fraccion_basica": 0,
+            "pct_excedente": 5
+          },
+          {
+            "desde": 15387,
+            "hasta": 19978,
+            "imp_fraccion_basica": 165,
+            "pct_excedente": 10
+          },
+          {
+            "desde": 19978,
+            "hasta": 26422,
+            "imp_fraccion_basica": 624,
+            "pct_excedente": 12
+          },
+          {
+            "desde": 26422,
+            "hasta": 34770,
+            "imp_fraccion_basica": 1398,
+            "pct_excedente": 15
+          },
+          {
+            "desde": 34770,
+            "hasta": 46089,
+            "imp_fraccion_basica": 2650,
+            "pct_excedente": 20
+          },
+          {
+            "desde": 46089,
+            "hasta": 61359,
+            "imp_fraccion_basica": 4914,
+            "pct_excedente": 25
+          },
+          {
+            "desde": 61359,
+            "hasta": 81817,
+            "imp_fraccion_basica": 8731,
+            "pct_excedente": 30
+          },
+          {
+            "desde": 81817,
+            "hasta": 108810,
+            "imp_fraccion_basica": 14869,
+            "pct_excedente": 35
+          },
+          {
+            "desde": 108810,
+            "hasta": null,
+            "imp_fraccion_basica": 24316,
+            "pct_excedente": 37
+          }
+        ]
+      },
+      "2026": {
+        "base_exenta_anual_usd": 12208,
+        "base_exenta_mensual_usd": 1017.33,
+        "base_legal": "Res. NAC-DGERCGC25-00000043 (RO 2do Supl. 194, 30-dic-2025)",
+        "estado": "verificar-copia-de-la-resolucion-en-fuente-secundaria",
+        "activo": true,
         "tabla_tramos": [
-          { "desde": 0, "hasta": 12208, "imp_fraccion_basica": 0, "pct_excedente": 0 },
-          { "desde": 12208, "hasta": 15549, "imp_fraccion_basica": 0, "pct_excedente": 5 },
-          { "desde": 15549, "hasta": 20188, "imp_fraccion_basica": 167, "pct_excedente": 10 },
-          { "desde": 20188, "hasta": 26700, "imp_fraccion_basica": 631, "pct_excedente": 12 },
-          { "desde": 26700, "hasta": 35136, "imp_fraccion_basica": 1412, "pct_excedente": 15 },
-          { "desde": 35136, "hasta": 46575, "imp_fraccion_basica": 2678, "pct_excedente": 20 },
-          { "desde": 46575, "hasta": 62005, "imp_fraccion_basica": 4965, "pct_excedente": 25 },
-          { "desde": 62005, "hasta": 82679, "imp_fraccion_basica": 8823, "pct_excedente": 30 },
-          { "desde": 82679, "hasta": 109956, "imp_fraccion_basica": 15025, "pct_excedente": 35 },
-          { "desde": 109956, "hasta": null, "imp_fraccion_basica": 24572, "pct_excedente": 37 }
-        ] },
-      "2027": { "base_exenta_anual_usd": 12452, "base_exenta_mensual_usd": 1037.67, "base_legal": "Res. NAC-DGERCGC26-00000045 (21-dic-2026, IPC nov-2026: 2,001345%)", "estado": "cargado-por-contador-2026-12-23", "activo": true,
+          {
+            "desde": 0,
+            "hasta": 12208,
+            "imp_fraccion_basica": 0,
+            "pct_excedente": 0
+          },
+          {
+            "desde": 12208,
+            "hasta": 15549,
+            "imp_fraccion_basica": 0,
+            "pct_excedente": 5
+          },
+          {
+            "desde": 15549,
+            "hasta": 20188,
+            "imp_fraccion_basica": 167,
+            "pct_excedente": 10
+          },
+          {
+            "desde": 20188,
+            "hasta": 26700,
+            "imp_fraccion_basica": 631,
+            "pct_excedente": 12
+          },
+          {
+            "desde": 26700,
+            "hasta": 35136,
+            "imp_fraccion_basica": 1412,
+            "pct_excedente": 15
+          },
+          {
+            "desde": 35136,
+            "hasta": 46575,
+            "imp_fraccion_basica": 2678,
+            "pct_excedente": 20
+          },
+          {
+            "desde": 46575,
+            "hasta": 62005,
+            "imp_fraccion_basica": 4965,
+            "pct_excedente": 25
+          },
+          {
+            "desde": 62005,
+            "hasta": 82679,
+            "imp_fraccion_basica": 8823,
+            "pct_excedente": 30
+          },
+          {
+            "desde": 82679,
+            "hasta": 109956,
+            "imp_fraccion_basica": 15025,
+            "pct_excedente": 35
+          },
+          {
+            "desde": 109956,
+            "hasta": null,
+            "imp_fraccion_basica": 24572,
+            "pct_excedente": 37
+          }
+        ]
+      },
+      "2027": {
+        "base_exenta_anual_usd": 12452,
+        "base_exenta_mensual_usd": 1037.67,
+        "base_legal": "Res. NAC-DGERCGC26-00000045 (21-dic-2026, IPC nov-2026: 2,001345%)",
+        "estado": "cargado-por-contador-2026-12-23",
+        "activo": true,
         "tabla_tramos": [
-          { "desde": 0, "hasta": 12452, "imp_fraccion_basica": 0, "pct_excedente": 0 },
-          { "desde": 12452, "hasta": 15860, "imp_fraccion_basica": 0, "pct_excedente": 5 },
-          { "desde": 15860, "hasta": 20592, "imp_fraccion_basica": 170, "pct_excedente": 10 },
-          { "desde": 20592, "hasta": 27234, "imp_fraccion_basica": 644, "pct_excedente": 12 },
-          { "desde": 27234, "hasta": 35839, "imp_fraccion_basica": 1441, "pct_excedente": 15 },
-          { "desde": 35839, "hasta": 47507, "imp_fraccion_basica": 2731, "pct_excedente": 20 },
-          { "desde": 47507, "hasta": 63246, "imp_fraccion_basica": 5065, "pct_excedente": 25 },
-          { "desde": 63246, "hasta": 84334, "imp_fraccion_basica": 9000, "pct_excedente": 30 },
-          { "desde": 84334, "hasta": 112157, "imp_fraccion_basica": 15326, "pct_excedente": 35 },
-          { "desde": 112157, "hasta": null, "imp_fraccion_basica": 25064, "pct_excedente": 37 }
-        ] }
+          {
+            "desde": 0,
+            "hasta": 12452,
+            "imp_fraccion_basica": 0,
+            "pct_excedente": 0
+          },
+          {
+            "desde": 12452,
+            "hasta": 15860,
+            "imp_fraccion_basica": 0,
+            "pct_excedente": 5
+          },
+          {
+            "desde": 15860,
+            "hasta": 20592,
+            "imp_fraccion_basica": 170,
+            "pct_excedente": 10
+          },
+          {
+            "desde": 20592,
+            "hasta": 27234,
+            "imp_fraccion_basica": 644,
+            "pct_excedente": 12
+          },
+          {
+            "desde": 27234,
+            "hasta": 35839,
+            "imp_fraccion_basica": 1441,
+            "pct_excedente": 15
+          },
+          {
+            "desde": 35839,
+            "hasta": 47507,
+            "imp_fraccion_basica": 2731,
+            "pct_excedente": 20
+          },
+          {
+            "desde": 47507,
+            "hasta": 63246,
+            "imp_fraccion_basica": 5065,
+            "pct_excedente": 25
+          },
+          {
+            "desde": 63246,
+            "hasta": 84334,
+            "imp_fraccion_basica": 9000,
+            "pct_excedente": 30
+          },
+          {
+            "desde": 84334,
+            "hasta": 112157,
+            "imp_fraccion_basica": 15326,
+            "pct_excedente": 35
+          },
+          {
+            "desde": 112157,
+            "hasta": null,
+            "imp_fraccion_basica": 25064,
+            "pct_excedente": 37
+          }
+        ]
+      }
     },
     "gastos_personales": {
       "ejercicio": 2026,
-      "canasta_familiar_basica_usd": 821.80,
-      "canasta_por_ejercicio": { "2025": 798.31, "2026": 821.80, "2027": null },
+      "canasta_familiar_basica_usd": 821.8,
+      "canasta_por_ejercicio": {
+        "2020": null,
+        "2021": null,
+        "2022": null,
+        "2023": null,
+        "2024": null,
+        "2025": 798.31,
+        "2026": 821.8,
+        "2027": null
+      },
       "canasta_por_ejercicio_nota": "2025: 798.31, INEC enero 2025 (confirmado por el contador 2026-12-23). 2027: pendiente; mientras sea null se usa 2026.",
       "canasta_referencia": "enero-2026 (Boletin SRI NAC-COM-26-006)",
       "porcentaje_rebaja": 18,
-      "canastas_por_cargas": { "0": 7, "1": 9, "2": 11, "3": 14, "4": 17, "5_o_mas": 20 },
+      "canastas_por_cargas": {
+        "0": 7,
+        "1": 9,
+        "2": 11,
+        "3": 14,
+        "4": 17,
+        "5_o_mas": 20
+      },
       "canastas_discapacidad_o_enfermedad_catastrofica": 100,
-      "rubros": ["vivienda", "educacion", "arte_cultura", "salud", "alimentacion", "vestimenta", "turismo"],
+      "rubros": [
+        "vivienda",
+        "educacion",
+        "arte_cultura",
+        "salud",
+        "alimentacion",
+        "vestimenta",
+        "turismo"
+      ],
       "valor_computable_comprobante": "SIN_IVA",
       "valor_computable_nota": "Base imponible (subtotal sin IVA) por instruccion del contador; NO confirmado en texto oficial SRI (no hallado en fuentes consultadas 2026-12-09). Confrontar antes de produccion.",
       "valor_computable_estado": "verificar",
@@ -110,7 +435,14 @@
       "base_legal": "Boletin SRI NAC-COM-26-006 (proyeccion GP 2026); LRTI art. 36 (rebaja) - confrontar texto oficial",
       "estado": "verificar-boletin-SRI-y-fuentes-secundarias",
       "activo": true,
-      "pendientes": ["valor_computable_comprobante: SIN_IVA adoptado, confrontar texto oficial", "limite_individual_por_rubro (fuentes discrepan: ninguno vs. por rubro)", "umbral_ingresos_para_rebaja_usd", "discapacidad_porcentaje_min", "tratamiento de notas de credito", "definicion legal de turismo nacional registrado"],
+      "pendientes": [
+        "valor_computable_comprobante: SIN_IVA adoptado, confrontar texto oficial",
+        "limite_individual_por_rubro (fuentes discrepan: ninguno vs. por rubro)",
+        "umbral_ingresos_para_rebaja_usd",
+        "discapacidad_porcentaje_min",
+        "tratamiento de notas de credito",
+        "definicion legal de turismo nacional registrado"
+      ],
       "nota": "Rebaja = 18% x menor(gastos, canasta x n). Tope exacto = 821.80 x n (la prensa publico 5.752,80 en vez de 5.752,60 para n=7)."
     },
     "devolucion_iva_grupos_vulnerables": {
@@ -120,46 +452,152 @@
       "formula_tope": "tope_mensual = factor_sbu x SBU del anio de la factura x iva_general/100 (2 x 482 x 15% = 144.60 en 2026)",
       "factor_sbu": 2,
       "sbu_origen": "laboral_iess.sbu_{anio}_usd",
-      "tercera_edad": { "activo": true, "edad_minima": 65, "pct_del_tope": 100, "estado": "verificar" },
-      "discapacidad": { "activo": true, "porcentaje_minimo": 30, "estado": "verificar",
+      "tercera_edad": {
+        "activo": true,
+        "edad_minima": 65,
+        "pct_del_tope": 100,
+        "estado": "verificar"
+      },
+      "discapacidad": {
+        "activo": true,
+        "porcentaje_minimo": 30,
+        "estado": "verificar",
         "tramos": [
-          { "desde": 30, "hasta": 49, "pct_del_tope": 60 },
-          { "desde": 50, "hasta": 74, "pct_del_tope": 70 },
-          { "desde": 75, "hasta": 84, "pct_del_tope": 80 },
-          { "desde": 85, "hasta": 100, "pct_del_tope": 100 }
-        ] },
-      "rubros_primera_necesidad": ["VIVIENDA", "SALUD", "ALIMENTACION", "VESTIMENTA", "EDUCACION"],
+          {
+            "desde": 30,
+            "hasta": 49,
+            "pct_del_tope": 60
+          },
+          {
+            "desde": 50,
+            "hasta": 74,
+            "pct_del_tope": 70
+          },
+          {
+            "desde": 75,
+            "hasta": 84,
+            "pct_del_tope": 80
+          },
+          {
+            "desde": 85,
+            "hasta": 100,
+            "pct_del_tope": 100
+          }
+        ]
+      },
+      "rubros_primera_necesidad": [
+        "VIVIENDA",
+        "SALUD",
+        "ALIMENTACION",
+        "VESTIMENTA",
+        "EDUCACION"
+      ],
       "rubros_nota": "5 rubros vigentes 2026 verificados por el contador: Alimentacion, Vestimenta, Salud, Ensenanza (Educacion) y Construccion/Vivienda. Excluidos: transporte, movilidad, comunicacion, deporte, cultura (ARTE_CULTURA) y TURISMO.",
       "identificacion_factura": "CEDULA_10",
-      "exportacion": { "requiere_consentimiento_titular": true, "incluir_datos_titular": false }
+      "exportacion": {
+        "requiere_consentimiento_titular": true,
+        "incluir_datos_titular": false
+      }
     },
-    "tabla_retenciones_fuente": { "estado": "PENDIENTE-no-cargada", "activo": false },
-    "formulario_103": { "activo": true, "estado": "verificar", "agrupar_por": "codigo_concepto_retencion", "cuadre_tolerancia_centavos": 0, "cuenta_contable_retencion_renta": "Retención Renta por Pagar", "casilleros": null, "casilleros_nota": "PENDIENTE: numeracion de casilleros F103 no cargada; el consolidado se entrega por codigo de concepto." },
+    "tabla_retenciones_fuente": {
+      "estado": "PENDIENTE-no-cargada",
+      "activo": false
+    },
+    "formulario_103": {
+      "activo": true,
+      "estado": "verificar",
+      "agrupar_por": "codigo_concepto_retencion",
+      "cuadre_tolerancia_centavos": 0,
+      "cuenta_contable_retencion_renta": "Retención Renta por Pagar",
+      "casilleros": null,
+      "casilleros_nota": "PENDIENTE: numeracion de casilleros F103 no cargada; el consolidado se entrega por codigo de concepto."
+    },
     "regimenes": {
       "GENERAL": {
         "nombre": "Régimen General - Persona Natural",
         "declara_iva": "MENSUAL_O_SEMESTRAL",
-        "comprobantes_autorizados": ["01", "04", "05", "07"],
+        "comprobantes_autorizados": [
+          "01",
+          "04",
+          "05",
+          "07"
+        ],
         "escalable_sociedades": true
       },
       "RIMPE_EMPRENDEDOR": {
         "nombre": "RIMPE - Emprendedor",
         "declara_iva": "SEMESTRAL",
-        "tarifa_retencion_renta_defecto": 1.0,
+        "tarifa_retencion_renta_defecto": 1,
         "codigo_retencion_renta": "343",
         "leyenda_obligatoria": "Contribuyente Régimen RIMPE",
-        "comprobantes_autorizados": ["01", "04", "05", "07"],
+        "comprobantes_autorizados": [
+          "01",
+          "04",
+          "05",
+          "07"
+        ],
         "estado": "verificar"
       },
       "RIMPE_NEGOCIO_POPULAR": {
         "nombre": "RIMPE - Negocio Popular",
         "declara_iva": "NO_APLICA",
-        "tarifa_retencion_renta_defecto": 0.0,
+        "tarifa_retencion_renta_defecto": 0,
         "codigo_retencion_renta": "332",
         "leyenda_obligatoria": "Contribuyente Negocio Popular - Régimen RIMPE",
-        "comprobantes_autorizados": ["02"],
+        "comprobantes_autorizados": [
+          "02"
+        ],
         "estado": "verificar"
+      },
+      "historico_por_ejercicio": {
+        "2020": "Régimen Impositivo para Microempresas",
+        "2021": "Régimen Impositivo para Microempresas",
+        "2022": "RIMPE",
+        "2023": "RIMPE",
+        "2024": "RIMPE"
       }
+    },
+    "iva_por_ejercicio": {
+      "2020": [
+        {
+          "desde": "2020-01-01",
+          "hasta": "2020-12-31",
+          "pct": 12
+        }
+      ],
+      "2021": [
+        {
+          "desde": "2021-01-01",
+          "hasta": "2021-12-31",
+          "pct": 12
+        }
+      ],
+      "2022": [
+        {
+          "desde": "2022-01-01",
+          "hasta": "2022-12-31",
+          "pct": 12
+        }
+      ],
+      "2023": [
+        {
+          "desde": "2023-01-01",
+          "hasta": "2023-12-31",
+          "pct": 12
+        }
+      ],
+      "2024": [
+        {
+          "desde": "2024-01-01",
+          "hasta": "2024-03-31",
+          "pct": 12
+        },
+        {
+          "desde": "2024-04-01",
+          "hasta": "2024-12-31",
+          "pct": 15
+        }
+      ]
     }
   },
   "relacion_dependencia": {
@@ -176,23 +614,75 @@
       "tipo_trabajador_discap_no_aplica": "04",
       "imp_rent_caus_despues_de_rebaja": true,
       "formulas": {
-        "ingGravConEsteEmpl": { "suma": ["suelSal", "sobSuelComRemu", "partUtil", "intGrabGen", "impRentEmpl"], "resta": [] },
-        "basImp": { "suma": ["ingGravConEsteEmpl", "otrosIngRenGrav"], "resta": ["apoPerIess", "aporPerIessConOtrosEmpls", "exoDiscap", "exoTerEd"] }
+        "ingGravConEsteEmpl": {
+          "suma": [
+            "suelSal",
+            "sobSuelComRemu",
+            "partUtil",
+            "intGrabGen",
+            "impRentEmpl"
+          ],
+          "resta": []
+        },
+        "basImp": {
+          "suma": [
+            "ingGravConEsteEmpl",
+            "otrosIngRenGrav"
+          ],
+          "resta": [
+            "apoPerIess",
+            "aporPerIessConOtrosEmpls",
+            "exoDiscap",
+            "exoTerEd"
+          ]
+        }
       },
-      "mapa_rubros_xml": { "vivienda": "deducVivienda", "salud": "deducSalud", "educacion": "deducEduca", "educacion_arte_cultura": "deducEducartcult", "alimentacion": "deducAliement", "vestimenta": "deducVestim", "arte_cultura": "deducArtycult", "turismo": "deduccionTurismo" }
+      "mapa_rubros_xml": {
+        "vivienda": "deducVivienda",
+        "salud": "deducSalud",
+        "educacion": "deducEduca",
+        "educacion_arte_cultura": "deducEducartcult",
+        "alimentacion": "deducAliement",
+        "vestimenta": "deducVestim",
+        "arte_cultura": "deducArtycult",
+        "turismo": "deduccionTurismo"
+      }
     },
-    "formulario_107": { "estado": "PENDIENTE-casilleros-no-cargados", "activo": false, "casilleros": null, "nota": "Numeracion de casilleros del F107 no verificada: cargar desde la ficha tecnica oficial; mientras tanto la estructura se genera con los nombres de campo del XSD RDEP." }
+    "formulario_107": {
+      "estado": "PENDIENTE-casilleros-no-cargados",
+      "activo": false,
+      "casilleros": null,
+      "nota": "Numeracion de casilleros del F107 no verificada: cargar desde la ficha tecnica oficial; mientras tanto la estructura se genera con los nombres de campo del XSD RDEP."
+    }
   },
   "laboral_iess": {
-    "sbu_2025_usd": 470.00,
-    "sbu_2026_usd": 482.00,
-    "capacitacion_igualdad_salarial": { "base_legal": "Acuerdo Ministerial MTDH-2026-049 (30-nov-2026)", "horas_anuales_min": 10, "horas_anuales_max": 40, "plazo_sut_2025": "2027-01-31", "plazo_sut_2026": "2027-02-28", "activo": true },
-    "sbu_2027_usd": 500.00,
-    "sbu_2027": { "valor_usd": 500.00, "desde": "2027-01-01", "base_legal": "Decreto Ejecutivo 538 (verificar)", "estado": "PENDIENTE-acuerdo-ministerial-MDT", "activo": false },
+    "sbu_2025_usd": 470,
+    "sbu_2026_usd": 482,
+    "capacitacion_igualdad_salarial": {
+      "base_legal": "Acuerdo Ministerial MTDH-2026-049 (30-nov-2026)",
+      "horas_anuales_min": 10,
+      "horas_anuales_max": 40,
+      "plazo_sut_2025": "2027-01-31",
+      "plazo_sut_2026": "2027-02-28",
+      "activo": true
+    },
+    "sbu_2027_usd": 500,
+    "sbu_2027": {
+      "valor_usd": 500,
+      "desde": "2027-01-01",
+      "base_legal": "Decreto Ejecutivo 538 (verificar)",
+      "estado": "activado-por-contador-2026-12-28",
+      "activo": true
+    },
     "decreto_sbu_2027": "Decreto Ejecutivo 538",
     "aporte_personal_iess": 9.45,
     "aporte_patronal_iess": 11.15,
-    "fondo_reserva_porcentaje": 8.33
+    "fondo_reserva_porcentaje": 8.33,
+    "sbu_2020_usd": 400,
+    "sbu_2021_usd": 400,
+    "sbu_2022_usd": 425,
+    "sbu_2023_usd": 450,
+    "sbu_2024_usd": 460
   },
   "seguridad_lopdp": {
     "retencion_documental_anos": 7,
