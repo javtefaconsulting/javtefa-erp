@@ -432,7 +432,7 @@
       HH('Informativos'),
       RW('Informativo · N° de comprobantes de compra del período', [KV('115', A.nC, { t: 'int' })]),
       RW('Informativo · Compras en REVISAR no incluidas (N°)', [KV('117', A.rev, { t: 'int' })]),
-      RW('Informativo · IVA retenido a proveedores (declarar en F103/agente de retención)', [KV('119', E.iva)])] };
+      RW('Informativo · IVA retenido a proveedores (hasta 2026 en F104; desde 2027 aparte, código 2042/2043)', [KV('119', E.iva)])] };
     var s3 = { t: '3. RESUMEN IMPOSITIVO (Cas. 601-999)', cols: ['Valor'], rows: [
       RW('Impuesto causado (499 - 564, si es mayor a cero)', [K('601', function (G) { return Math.max(0, sum(G('499'), -G('564'))); })], 1),
       RW('Crédito tributario aplicable en este período (564 - 499, si es mayor a cero)', [K('602', function (G) { return Math.max(0, sum(G('564'), -G('499'))); })]),

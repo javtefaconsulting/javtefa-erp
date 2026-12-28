@@ -425,7 +425,7 @@
     /* Bloque B */
     var c684 = g('c684'), c685 = g('c685'), c689 = sum(c684, c685);
     var cargas = Math.max(0, parseInt(cfg.c767, 10) || 0), cat = cfg.c768 === 'SI', c771 = Math.max(0, parseInt(cfg.c771, 10) || 0);
-    var gp = gpRubros(d, a), fb = tablaIR(ay)[0][0], cfb = cfg.cfb > 0 ? r2(cfg.cfb) : (PRM().cfb[ay] || PRM().cfb[2026] || 0), fc = cat ? 2 : 1;
+    var gp = gpRubros(d, a), fb = tablaIR(ay)[0][0], cfb = cfg.cfb > 0 ? r2(cfg.cfb) : (window.JV_AVISO_CFB && window.JV_AVISO_CFB(ay), PRM().cfb[ay] || PRM().cfb[2026] || 0), fc = cat ? 2 : 1;
     var capR = { '773': 0.325 * fb, '774': 1.3 * fb * fc, '775': 0.325 * fb, '776': 0.325 * fb, '777': 0.325 * fb, '796': 0.325 * fb }, rub = {}, ded = 0, tGP = 0;
     RUBROS_GP.forEach(function (r) { var v = sum(gp.m[r[0]] || 0, g('x' + r[0])); rub[r[0]] = v; tGP = sum(tGP, v); ded = sum(ded, Math.min(v, capR[r[0]])); });
     var capTot = r2(CFB_MULT[Math.min(cargas, 5)] * cfb * fc), ingGrav = oblig ? sum(C.tI, c659) : c659, lim50 = r2(ingGrav * 0.5);
@@ -630,7 +630,7 @@
         tot([saldo > 0 ? 'IMPUESTO A PAGAR' : 'SALDO A FAVOR', fm(Math.abs(saldo))])], [1]) + seccionEstados(d) + panelRet(c, s, L, a);
   }
   function vF106(c, d, s) {
-    var cods = [['1011', '1011 · Impuesto a la Renta'], ['1031', '1031 · Retenciones en la fuente IR'], ['2011', '2011 · IVA operaciones internas'], ['2021', '2021 · Retenciones de IVA'], ['9999', 'Otro código']];
+    var cods = [['1011', '1011 · Impuesto a la Renta'], ['1031', '1031 · Retenciones en la fuente IR'], ['2011', '2011 · IVA mensual (percepción)'], ['2021', '2021 · IVA semestral (hasta 2026: retenciones de IVA)'], ['2042', '2042 · Retenciones de IVA mensual'], ['2043', '2043 · Retenciones de IVA semestral'], ['9999', 'Otro código']];
     var tipos = [['ATRASADO', 'Impuesto atrasado'], ['CUOTA', 'Cuota / facilidad de pago'], ['ANTICIPO', 'Anticipo'], ['MULTA', 'Multa'], ['INTERES', 'Interés por mora']];
     var lista = s.f106.slice().reverse().map(function (p) {
       return [p.fecha, p.nro, p.codigo + ' · ' + p.tipo, p.per, fm(p.principal), fm(p.interes), fm(p.multa), fm(p.total), p.estado === 'ANULADO' ? 'ANULADO' : 'Asiento #' + p.asientoId,
@@ -725,6 +725,7 @@
   function f106Add(c, s) {
     var d = datos(c), v = leer('[data-fp]', sec), cods = { '1011': 'Impuesto a la Renta por Pagar', '1031': 'Retención Renta por Pagar', '2011': 'IVA por Pagar', '2021': 'Retención IVA por Pagar', '9999': 'Impuestos por Pagar SRI' };
     var P = r2(v.principal), I = r2(v.interes), M = r2(v.multa), T = sum(P, I, M), nro = String(v.nro || '').trim();
+    cods['2042'] = cods['2043'] = 'Retención IVA por Pagar'; if (String(v.per || '') >= '2027') cods['2021'] = 'IVA por Pagar';
     if (!v.fecha || !/^\d{4}-\d{2}$/.test(v.per || '')) return say('Indique fecha y período fiscal', true);
     if (!nro) return say('Ingrese el N° de comprobante / adhesivo SRI', true);
     if (P < 0 || I < 0 || M < 0 || T <= 0) return say('Los valores deben ser positivos y el total mayor a cero', true);
@@ -752,7 +753,7 @@
     p.estado = 'ANULADO'; save(); pintar();
   }
   function pdfF106(p, c) {
-    var nomC = { '1011': 'Impuesto a la Renta', '1031': 'Retenciones en la fuente IR', '2011': 'IVA operaciones internas', '2021': 'Retenciones de IVA', '9999': p.desc || 'Otro' }[p.codigo];
+    var nomC = { '1011': 'Impuesto a la Renta', '1031': 'Retenciones en la fuente IR', '2011': 'IVA operaciones internas', '2021': String(p.per || '') >= '2027' ? 'IVA semestral (percepción)' : 'Retenciones de IVA', '2042': 'Retenciones de IVA mensual', '2043': 'Retenciones de IVA semestral', '9999': p.desc || 'Otro' }[p.codigo];
     var rows = [['Contribuyente', c.nombre || ''], ['RUC', idCli(c)], ['Comprobante / adhesivo N°', p.nro], ['Fecha de pago', p.fecha], ['Código de impuesto', p.codigo + ' · ' + nomC], ['Período fiscal', p.per], ['Tipo de pago', p.tipo],
       ['Valor impuesto', '$' + fm(p.principal)], ['Intereses por mora (Cas. 903)', '$' + fm(p.interes)], ['Multas (Cas. 904)', '$' + fm(p.multa)], ['TOTAL PAGADO', '$' + fm(p.total)], ['Forma de pago', p.forma], ['Asiento contable', '#' + p.asientoId]];
     try {
@@ -809,7 +810,7 @@
 
   /* ---------- Bloque B · Diagnóstico de Cumplimiento SRI (lee contData.declaracionesSRI, importado por conector-sri-bridge.js) ---------- */
   var DG = { anio: null, abierto: null, det: 0 };
-  var DG_OBL = [['IVA', 'IVA 104'], ['RET', 'Retenciones 103'], ['RENTA', 'Renta 102'], ['ATS', 'ATS']];
+  var DG_OBL = [['IVA', 'IVA 104'], ['RET', 'Retenciones 103'], ['RETIVA', 'Ret. IVA 2042/43'], ['RENTA', 'Renta 102'], ['ATS', 'ATS']];
   var DG_MES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
   var DG_NM = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   var DG_COL = { v: ['#22c55e', '#fff'], a: ['#facc15', '#422006'], r: ['#ef4444', '#fff'], o: ['#b91c1c', '#fff'], g: ['#e5e7eb', '#6b7280'], n: ['#f3f4f6', '#9ca3af'] };
@@ -829,6 +830,9 @@
   function dgVenceRenta(y, ruc) { return Date.UTC(y + 1, /^[69]$/.test(String(ruc).charAt(2)) ? 3 : 2, dgDia(ruc)); }
   function dgObl(o) {
     var f = norm(o.formulario), t = norm(o.tipoObligacion);
+    var pr = dgPer(o.periodoFiscal), nuevo = !!pr && pr.y >= 2027, retIva = /retenc\w*\s+(en la fuente\s+)?(de(l)?\s+)?(iva\b|impuesto al valor)/.test(t + ' ' + f);
+    if (/\b204[23]\b/.test(f + ' ' + t)) return 'RETIVA';
+    if (retIva && !/\b103/.test(f)) return nuevo ? 'RETIVA' : 'IVA';
     if (/\b104/.test(f)) return 'IVA'; if (/\b103/.test(f)) return 'RET'; if (/\b10[12]/.test(f)) return 'RENTA'; if (/\bats\b/.test(f)) return 'ATS';
     if (/anexo trans|\bats\b/.test(t)) return 'ATS'; if (/retenc/.test(t)) return 'RET'; if (/renta/.test(t)) return 'RENTA'; if (/\biva\b|valor agregado/.test(t)) return 'IVA';
     return '';

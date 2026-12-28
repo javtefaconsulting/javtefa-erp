@@ -110,11 +110,145 @@
   }
   function requerir(ej) {
     if (!P) throw new Error('Parámetros no cargados o inválidos (ver estado().errores): cálculo rechazado');
-    if (ej != null && +ej !== +P.tributario_sri.gastos_personales.ejercicio) throw new Error('Los parámetros cargados corresponden al ejercicio ' + P.tributario_sri.gastos_personales.ejercicio + ', no al ' + ej);
+    if (ej != null) jvEjercicio(+ej);
   }
   function GP() { return P.tributario_sri.gastos_personales; }
   function IR() { return P.tributario_sri.impuesto_renta_personas_naturales[String(GP().ejercicio)]; }
   function RD() { return P.relacion_dependencia && P.relacion_dependencia.rdep; }
+
+  function jvEjercicio(ej) { /* JV_F107_V2 */
+  var g = P.tributario_sri.gastos_personales, tr = P.tributario_sri.impuesto_renta_personas_naturales[String(ej)];
+  if (!tr || tr.activo !== true || !tr.tabla_tramos || !tr.tabla_tramos.length) throw new Error('No hay tabla de IR activa para ' + ej);
+  var por = g.canasta_por_ejercicio || {}, cfb = +por[ej];
+  if (!(cfb > 0) && ej === 2027) { cfb = +por[2026]; root.JV_AVISO_CFB(2027); }
+  if (!(cfb > 0)) throw new Error('Falta la Canasta Familiar Básica de ' + ej + ' en parametros_sri.json');
+  g.ejercicio = ej; g.canasta_familiar_basica_usd = cfb;
+}
+  function jvBanner() {
+  root.JV_CFB_PROVISIONAL = true;
+  var d = root.document; if (!d || d.getElementById('jvCfbAviso')) return;
+  var b = d.createElement('div'); b.id = 'jvCfbAviso'; b.setAttribute('role', 'alert'); b.title = 'Clic para cerrar';
+  b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:99999;padding:10px;border:2px solid #d97706;border-radius:8px;background:#fef3c7;color:#92400e;font-weight:600;cursor:pointer';
+  b.textContent = '⚠ CFB 2027 provisional hasta publicación INEC (se usa la CFB 2026).';
+  b.onclick = function () { b.remove(); }; d.body.appendChild(b);
+}
+  function jvValidar(items, ruc, err) {
+  if (!/^\d{10}001$/.test(ruc)) err.push('RUC del empleador inválido (13 dígitos terminados en 001)');
+  items.forEach(function (it, i) {
+    var p = 'Trabajador ' + (i + 1) + ': ';
+    if (it.n.tipIdRet === 'C' && !cedulaValida(it.n.idRet)) err.push(p + 'cédula inválida');
+    if (!it.n.apellidoTrab || !it.n.nombreTrab) err.push(p + 'faltan apellidos o nombres');
+    [it.r.F, it.r.D].forEach(function (o) { Object.keys(o).forEach(function (k) { if (!isFinite(o[k]) || o[k] < 0) err.push(p + 'valor no válido en ' + k); }); });
+  });
+}
+  function jvAnio(el) { return +el.querySelector('#jvAnio').value; }
+  function jvIdx(el) { return +el.querySelector('#jvTrab').value || 0; }
+  function jvSumarRoles(cli, anio) {
+  var mapa = {};
+  ((cli.contData && cli.contData.nominas) || []).forEach(function (n) {
+    var a = (/20\d{2}/.exec(String(n.periodo || '')) || /20\d{2}/.exec(String(n.fecha || '')) || [])[0];
+    if (+a !== anio || /anul/i.test(n.estado || '')) return;
+    var id = digits(n.empleadoCedula) || String(n.empleadoId);
+    var t = mapa[id] || (mapa[id] = { id: id, nombre: n.empleadoNombre || '', roles: 0, grav: 0, extra: 0, d3: 0, d4: 0, fr: 0, iess: 0, ir: 0, hayIr: false, he: false });
+    var c = function (v) { return Math.round((+v || 0) * 100); };
+    t.roles++; t.d3 += c(n.dec3); t.d4 += c(n.dec4); t.fr += c(n.fondo); t.iess += c(n.iess);
+    t.grav += c(n.totalIngresos) - c(n.dec3) - c(n.dec4) - c(n.fondo);
+    t.extra += c(n.comisiones) + c(n.bonos);
+    if (+n.horas100 || +n.horas50 || +n.horas25) t.he = true;
+    var ir = n.ir != null ? n.ir : (n.retIR != null ? n.retIR : n.impRenta);
+    if (ir != null) { t.hayIr = true; t.ir += c(ir); }
+  });
+  return Object.keys(mapa).map(function (k) { return mapa[k]; });
+}
+  function jvPanelExtra(el, cli, msg, calc, rubros) {
+  var d = root.document, caja = d.createElement('div'), lista = [], ruc = '';
+  caja.style.margin = '6px 0';
+  var hoy = new Date().getFullYear() >= 2027 ? 2027 : 2026;
+  caja.innerHTML = 'Año fiscal <select id="jvAnio"><option>2026</option><option>2027</option></select> Trabajador F107 <select id="jvTrab"></select> ' +
+    '<button id="jvPdf">Descargar PDF F107</button> <button id="jvRoles">Cargar desde roles de nómina</button> <select id="jvEmp" hidden></select><div id="jvForm"></div>';
+  var out = el.querySelector('#agpOut'); out.parentNode.insertBefore(caja, out);
+  var q = function (s) { return caja.querySelector(s); };
+  q('#jvAnio').value = String(hoy);
+  function relDep() { var c = cli(); return c && c.contData && c.contData.agp && c.contData.agp.relDep; }
+  function llenarTrab() {
+    var r = relDep(), s = q('#jvTrab'); s.textContent = '';
+    ((r && r.trabajadores) || []).forEach(function (w, i) { var o = d.createElement('option'); o.value = i; o.textContent = (w.apellidoTrab || '') + ' ' + (w.nombreTrab || ''); s.appendChild(o); });
+  }
+  function form() {
+    var t = lista[+q('#jvEmp').value], f = q('#jvForm'); f.textContent = ''; if (!t) return;
+    var r = relDep(), w = ((r && r.trabajadores) || []).filter(function (x) { return x.idRet === t.id && +x.ejercicio === jvAnio(el); })[0] || {};
+    var p = t.nombre.trim().split(/\s+/), na = p.length > 2 ? 2 : 1, g = w.gastos || {}, ing = w.ingresos || {};
+    var campos = [['apellidoTrab', 'Apellidos', w.apellidoTrab || p.slice(0, na).join(' ')], ['nombreTrab', 'Nombres', w.nombreTrab || p.slice(na).join(' ')], ['estab', 'Establecimiento', w.estab || '001'],
+      ['suelSal', 'Sueldos (incluye horas extras)', (t.grav - t.extra) / 100], ['sobSuelComRemu', 'Comisiones y bonos', t.extra / 100],
+      ['decimTer', 'Décimo tercero (exento)', t.d3 / 100], ['decimCuar', 'Décimo cuarto (exento)', t.d4 / 100], ['fondoReserva', 'Fondos de reserva (exento)', t.fr / 100],
+      ['apoPerIess', 'Aporte personal IESS', t.iess / 100], ['valRet', 'IR retenido', t.hayIr ? t.ir / 100 : (w.valRet || 0)], ['numCargas', 'N.º de cargas', w.numCargas || 0]]
+      .concat(rubros.map(function (u) { return ['g_' + u[0], 'Gasto ' + u[1], g[u[0]] || 0]; }));
+    if (!t.hayIr && ing.otrosIngRenGrav) campos.push(['otrosIngRenGrav', 'Otros ingresos gravados', ing.otrosIngRenGrav]);
+    campos.forEach(function (c) {
+      var l = d.createElement('label'), i = d.createElement('input'); l.style.cssText = 'display:inline-block;margin:2px 6px';
+      l.textContent = c[1] + ' '; i.setAttribute('data-k', c[0]); i.value = c[2]; i.size = 12; l.appendChild(i); f.appendChild(l);
+    });
+    var lab = d.createElement('label'); lab.innerHTML = '<input type="checkbox" id="jvCat"> Enfermedad catastrófica, rara o huérfana'; f.appendChild(lab);
+    q('#jvCat').checked = w.enfcatastro === 'SI';
+    var avisos = [t.roles + ' rol(es) sumados. Revise antes de guardar.'];
+    if (!t.hayIr) avisos.push('Los roles no registran IR retenido: ingréselo manualmente.');
+    if (t.he) avisos.push('Hay horas extras incluidas en Sueldos: si corresponde, páselas a Comisiones y bonos.');
+    if (Math.abs(t.iess - Math.round(t.grav * 0.0945)) > t.roles * 5) avisos.push('El IESS de los roles no cuadra con 9,45%: verifique.');
+    var a = d.createElement('p'); a.textContent = avisos.join(' '); f.appendChild(a);
+    var b = d.createElement('button'); b.type = 'button'; b.textContent = 'Guardar trabajador'; f.appendChild(b);
+    b.onclick = function () {
+      var c = cli(); if (!c || digits(c.ident) !== ruc) return msg('El cliente activo cambió: vuelva a cargar los roles.');
+      var v = {}, malo = null;
+      f.querySelectorAll('input[data-k]').forEach(function (i) {
+        var k = i.getAttribute('data-k');
+        if (k === 'apellidoTrab' || k === 'nombreTrab' || k === 'estab') { v[k] = i.value.trim(); return; }
+        v[k] = +String(i.value).replace(',', '.'); if (!isFinite(v[k]) || v[k] < 0) malo = k;
+      });
+      if (malo) return msg('Valor no válido en ' + malo);
+      var nuevo = { esTitular: false, ejercicio: jvAnio(el), tipIdRet: 'C', idRet: t.id, apellidoTrab: v.apellidoTrab, nombreTrab: v.nombreTrab, estab: v.estab, numCargas: v.numCargas,
+        enfcatastro: q('#jvCat').checked ? 'SI' : 'NO', apoPerIess: v.apoPerIess, valRet: v.valRet, ingresos: Object.assign({}, w.ingresos), gastos: {} };
+      ['suelSal', 'sobSuelComRemu', 'decimTer', 'decimCuar', 'fondoReserva'].forEach(function (k) { nuevo.ingresos[k] = v[k]; });
+      rubros.forEach(function (u) { nuevo.gastos[u[0]] = v['g_' + u[0]]; });
+      var prev = relDep(), mismo = prev && prev.empleador && digits(prev.empleador.ruc) === ruc;
+      if (prev && !mismo && !root.confirm('Hay datos guardados de otro empleador. ¿Reemplazarlos? (se conserva una versión anterior)')) return;
+      var otros = mismo ? prev.trabajadores.filter(function (x) { return !x.esTitular && +x.ejercicio === nuevo.ejercicio && x.idRet !== nuevo.idRet; }) : [];
+      var res = guardarRelDep(c, { empleador: Object.assign({}, mismo && prev.empleador, { ruc: ruc, razonSocial: c.nombre || c.razonSocial || '' }), trabajadores: otros.concat([nuevo]) });
+      msg(res.ok ? 'Trabajador guardado.' : res.motivo); llenarTrab(); q('#jvTrab').value = String(otros.length);
+    };
+  }
+  q('#jvRoles').onclick = function () {
+    var c = cli(); if (!c) return msg('Abra un cliente.');
+    ruc = digits(c.ident); lista = jvSumarRoles(c, jvAnio(el));
+    var s = q('#jvEmp'); s.textContent = ''; s.hidden = !lista.length;
+    lista.forEach(function (t, i) { var o = d.createElement('option'); o.value = i; o.textContent = t.nombre + ' (' + t.roles + ' roles)'; s.appendChild(o); });
+    if (!lista.length) { q('#jvForm').textContent = 'No hay roles de ' + jvAnio(el) + ' en este cliente.'; return; }
+    form();
+  };
+  q('#jvEmp').onchange = form;
+  q('#jvAnio').onchange = function () { q('#jvForm').textContent = ''; q('#jvEmp').hidden = true; calc(); };
+  q('#jvPdf').onclick = function () { cargarParametros().then(function () { var r = jvPdfF107(cli(), jvAnio(el), jvIdx(el)); msg(r.ok ? 'PDF F107 generado.' : r.motivo); }); };
+  llenarTrab();
+}
+  function jvPdfF107(cli, anio, idx) {
+  var f = generarF107(cli, anio, idx); if (!f.ok) return f;
+  if (!root.jspdf || !root.jspdf.jsPDF) return { ok: false, motivo: 'jsPDF no está disponible' };
+  var doc = new root.jspdf.jsPDF({ unit: 'pt', format: 'a4' }), y = 40;
+  if (!doc.autoTable) return { ok: false, motivo: 'autoTable no está disponible' };
+  function tabla(head, body) { doc.autoTable({ startY: y, head: [head], body: body, styles: { fontSize: 8, cellPadding: 2 }, headStyles: { fillColor: [30, 58, 95] } }); y = doc.lastAutoTable.finalY + 10; }
+  doc.setFontSize(12); doc.text('Formulario 107 · Comprobante de retenciones en la fuente del Impuesto a la Renta', 40, y); y += 14;
+  doc.setFontSize(9); doc.text('Ingresos del trabajo en relación de dependencia · Ejercicio fiscal ' + anio, 40, y); y += 10;
+  if (anio === 2027 && root.JV_CFB_PROVISIONAL) { doc.text('CFB 2027 provisional hasta publicación INEC.', 40, y + 4); y += 14; }
+  tabla(['Empleador', ''], [['RUC', f.empleador.ruc], ['Razón social', f.empleador.razonSocial]]);
+  tabla(['Trabajador', ''], [['Identificación', f.trabajador.idRet], ['Apellidos y nombres', f.trabajador.apellidos + ' ' + f.trabajador.nombres]]);
+  f.secciones.forEach(function (s) { tabla([s.titulo, 'USD'], s.campos.map(function (c) { return [c.label, c.valor]; })); });
+  if (y > 730) { doc.addPage(); y = 40; }
+  y += 55; doc.line(60, y, 240, y); doc.line(350, y, 530, y); doc.setFontSize(8);
+  doc.text('Firma del Empleador / Agente de retención', 68, y + 12); doc.text('Firma del Trabajador', 405, y + 12);
+  doc.save('F107_' + anio + '_' + f.trabajador.idRet + '.pdf');
+  return { ok: true };
+}
+  root.JV_AVISO_CFB = function (anio) { if (+anio === 2027) jvAvisar2027(); };
+  function jvAvisar2027() { if (typeof fetch !== 'function') return; fetch(root.JAVTEFA_AGP_PARAMS_URL || 'parametros_sri.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { if (!(+j.tributario_sri.gastos_personales.canasta_por_ejercicio[2027] > 0)) jvBanner(); }).catch(jvBanner); }
 
   /* ---------- cálculo: tabla de IR y rebaja (todo en centavos enteros) ---------- */
   function impuestoRenta(baseC) {
@@ -295,7 +429,7 @@
   }
   function formula(f, F) { var s = 0; (f.suma || []).forEach(function (k) { s += F[k] || 0; }); (f.resta || []).forEach(function (k) { s -= F[k] || 0; }); return s; }
   function calcularTrabajador(cli, w, ejercicio) {
-    requerir(ejercicio); var rd = RD(), g = GP(), n = normW(w, rd), F = {}, av = [], gastos = {}, pc, fuente, ing = w.ingresos || {};
+    requerir(ejercicio); if (w.ejercicio && +w.ejercicio !== +(ejercicio || GP().ejercicio)) throw new Error('Los datos del trabajador son del año ' + w.ejercicio + ': cárguelos de nuevo para el año elegido'); var rd = RD(), g = GP(), n = normW(w, rd), F = {}, av = [], gastos = {}, pc, fuente, ing = w.ingresos || {};
     if (!rd) throw new Error('Parámetros RDEP no cargados');
     INGRESOS.forEach(function (k) { F[k] = cents(ing[k]); });
     F.ingGravConEsteEmpl = formula(rd.formulas.ingGravConEsteEmpl, F);
@@ -377,8 +511,9 @@
       var n = normW(w, rd), k = n.tipIdRet + '|' + n.idRet; if (seen[k]) err.push('Trabajador ' + (i + 1) + ': duplicado (tipIdRet+idRet)'); seen[k] = 1;
       items.push({ n: n, r: r });
     });
+    jvValidar(items, ruc, err);
     if (err.length) return { ok: false, errores: err, avisos: av };
-    var x = ['<?xml version="1.0" encoding="' + (rd.encoding || 'ISO-8859-1') + '"?>', '<rdep>', tg('numRuc', ruc), tg('anio', ejercicio), '<retRelDep>'];
+    var x = ['<?xml version="1.0" encoding="' + 'ISO-8859-1' + '"?>', '<rdep>', tg('numRuc', ruc), tg('anio', ejercicio), '<retRelDep>'];
     items.forEach(function (it) {
       var n = it.n, F = it.r.F, D = it.r.D, m = function (k, src) { return tg(k, fm(src[k] || 0)); };
       x.push('<datRetRelDep>', '<empleado>', tg('benGalpg', n.benGalpg), tg('enfcatastro', n.enfcatastro), tg('tipIdRet', n.tipIdRet), tg('idRet', n.idRet), tg('apellidoTrab', n.apellidoTrab),
@@ -391,8 +526,9 @@
         m('deduccionTurismo', D), m('exoDiscap', F), m('exoTerEd', F), m('basImp', F), m('impRentCaus', F), m('valRetAsuOtrosEmpls', F), m('valImpAsuEsteEmpl', F), m('valRet', F), '</datRetRelDep>');
     });
     x.push('</retRelDep>', '</rdep>');
-    var xml = x.join('\n'), bad = /[^\x09\x0A\x0D\x20-\x7E]/.exec(xml);
-    if (bad) return { ok: false, errores: ['El XML contiene caracteres no ASCII (' + JSON.stringify(bad[0]) + '): revise los datos'] };
+    var xml = x.join('\n'), bad = /[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/.exec(xml);
+    if (/>\s*(NaN|-?Infinity|undefined|null)\s*</.test(xml)) return { ok: false, errores: ['El XML contiene valores no válidos (NaN/undefined)'] };
+    if (bad) return { ok: false, errores: ['El XML contiene caracteres fuera de ISO-8859-1 (' + JSON.stringify(bad[0]) + '): revise los datos'] };
     hist(cli, 'RDEP_GENERADO', 'ejercicio ' + ejercicio + ' · ' + items.length + ' trabajador(es) · empleador ' + mask(ruc));
     return { ok: true, xml: xml, nombre: String(rd.nombre_archivo || 'RDEP{anio}.xml').replace('{anio}', ejercicio), trabajadores: items.length, avisos: av,
       aviso: 'Validado contra reglas del XSD publicado por el SRI (sin fecha de versión): confirme vigencia y pruebe en el validador del SRI antes de presentar' };
@@ -414,7 +550,7 @@
   function descargarRdep(cli, ejercicio, comoZip) {
     var r = generarRdepXml(cli, ejercicio); if (!r.ok) return r;
     var bytes = aBytes(r.xml), nombre = comoZip ? r.nombre.replace(/\.xml$/i, '.zip') : r.nombre, d = root.document;
-    var a = d.createElement('a'); a.href = URL.createObjectURL(new Blob([comoZip ? zipStored(r.nombre, bytes) : bytes], { type: comoZip ? 'application/zip' : 'application/xml' }));
+    var a = d.createElement('a'); a.href = URL.createObjectURL(new Blob([comoZip ? zipStored(r.nombre, bytes) : bytes], { type: comoZip ? 'application/zip' : 'application/xml;charset=ISO-8859-1' }));
     a.download = nombre; d.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
     hist(cli, 'RDEP_EXPORTADO', nombre); return r;
   }
@@ -433,7 +569,7 @@
       cargarParametros().then(function (ok) {
         if (!ok) return msg('Parámetros rechazados: ' + EST.errores.join('; '));
         try {
-          var r = calcularRebaja(cli()), c = r.consolidado;
+          requerir(jvAnio(el)); var r = calcularRebaja(cli(), jvAnio(el)), c = r.consolidado;
           out.innerHTML = '<p>Ejercicio ' + esc(r.ejercicio) + ' · cargas ' + esc(r.cargas) + ' · canastas ' + esc(r.canastas) + ' · límite máx. gastos <b>' + esc(r.limiteMaxGastos) + '</b> · gastos consolidados ' + esc(r.gastosConsolidados) + ' · rebaja <b>' + esc(r.rebaja) + '</b> (máx. posible ' + esc(r.rebajaMaximaPosible) + ')</p>' +
             '<table border="1" cellpadding="3" style="border-collapse:collapse"><thead><tr><th>Rubro</th><th>Base imponible (' + (GP().valor_computable_comprobante === 'SIN_IVA' ? 'sin IVA' : 'total comprobante') + ')</th></tr></thead><tbody>' + RUBROS_SRI.filter(function (u) { return u[0] in c.rubros; }).map(function (u) { return '<tr><td>' + esc(u[1]) + '</td><td align="right">' + esc(fm(c.rubros[u[0]])) + '</td></tr>'; }).join('') + '<tr><th>Total</th><th align="right">' + esc(fm(c.totalC)) + '</th></tr></tbody></table>' +
             '<p>Por validar: ' + esc(c.porValidar.length) + ' · excluidos: ' + esc(c.excluidos.length) + '</p><p>' + esc(r.avisos.concat(EST.avisos).filter(function (x) { return !/pendiente|estado normativo/i.test(x); }).join(' | ')) + '</p>';
@@ -463,19 +599,21 @@
         prev = c && c.contData && c.contData.agp && c.contData.agp.relDep, w0 = (prev && prev.trabajadores && prev.trabajadores[0]) || {};
       var w = Object.assign({}, w0, { esTitular: true, tipIdRet: 'C', idRet: digits(c && c.ident).slice(0, 10), apellidoTrab: p.slice(0, na).join(' '), nombreTrab: p.slice(na).join(' ') || p[0],
         ingresos: Object.assign({}, w0.ingresos, { suelSal: nv('#agpRdSue') }), apoPerIess: nv('#agpRdIess'), valRet: nv('#agpRdIr') });
+      if (prev && prev.trabajadores && prev.trabajadores.some(function (x) { return !x.esTitular; }) && !root.confirm('Esto reemplaza los trabajadores cargados desde nómina. ¿Continuar?')) return;
+      w.ejercicio = jvAnio(el);
       var r = guardarRelDep(c, { empleador: Object.assign({}, prev && prev.empleador, { ruc: el.querySelector('#agpRdRuc').value }), trabajadores: [w] });
       msg(r.ok ? 'Relación de dependencia guardada' : r.motivo);
     });
-    cargarRd(); calc();
+    jvPanelExtra(el, cli, msg, calc, RUBROS_SRI); cargarRd(); calc();
     el.querySelector('#agpF').addEventListener('click', function () {
       cargarParametros().then(function () {
-        var f = generarF107(cli(), P && GP().ejercicio, 0); if (!f.ok) return msg(f.motivo);
+        var f = generarF107(cli(), jvAnio(el), jvIdx(el)); if (!f.ok) return msg(f.motivo);
         out.innerHTML = '<p>Formulario 107 · casilleros: ' + esc(f.casilleros) + ' · gastos: ' + esc(f.fuenteGastos) + '</p>' + f.secciones.map(function (s) { return '<b>' + esc(s.titulo) + '</b>' + tabla(s.campos); }).join('') + '<p>' + esc(f.avisos.join(' | ')) + '</p>';
       });
     });
     [['#agpX', false], ['#agpZ', true]].forEach(function (b) {
       el.querySelector(b[0]).addEventListener('click', function () {
-        cargarParametros().then(function () { var r = descargarRdep(cli(), P && GP().ejercicio, b[1]); msg(r.ok ? 'Archivo generado. ' + r.aviso : (r.errores || [r.motivo]).join(' | ')); });
+        cargarParametros().then(function () { var r = descargarRdep(cli(), jvAnio(el), b[1]); msg(r.ok ? 'Archivo generado. ' + r.aviso : (r.errores || [r.motivo]).join(' | ')); });
       });
     });
   }

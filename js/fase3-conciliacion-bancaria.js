@@ -55,7 +55,7 @@
   }
 
   /* ===================== CLIENTE ACTIVO (aislamiento por RUC) ===================== */
-  function rucDe(c) { return c && typeof c === 'object' ? String(c.ruc || c.RUC || c.identificacion || c.cedula || '').trim() : (typeof c === 'string' && /^\d{10,13}$/.test(c.trim()) ? c.trim() : ''); }
+  function rucDe(c) { return c && typeof c === 'object' ? String(c.ruc || c.RUC || c.ident || c.identificacion || c.cedula || '').trim() : (typeof c === 'string' && /^\d{10,13}$/.test(c.trim()) ? c.trim() : ''); }
   function getCli() {
     var ws = document.getElementById('workspace');
     if (ws && ws.offsetParent === null) return null;
@@ -201,13 +201,24 @@
   function importFile(file) {
     var cli = getCli(); if (!cli || !S) return;
     var ruc = S.ruc, name = file.name, ext = (name.split('.').pop() || '').toLowerCase(), rd = new FileReader();
-    function done(rows) {
+    function done(rows, cabecera) {
       var cl = getCli(); if (!cl || String(cl.ruc).trim() !== ruc || !S) { toast('Cliente activo cambió; importación descartada.'); return; }
       rows = rows.filter(function (r) { return r && r.some(function (x) { return String(x == null ? '' : x).trim(); }); });
       if (!rows.length) { toast('El archivo no contiene filas.'); return; }
-      S.fileName = name; S.rows = rows.map(function (r) { return r.map(function (x) { return x == null ? '' : String(x); }); });
+      S.archivo = file; S.fileName = name; S.rows = rows.map(function (r) { return r.map(function (x) { return x == null ? '' : String(x); }); });
       S.hdr = detectHdr(S.rows); S.map = autoMap(S.rows[S.hdr]); S.saldoManual = null; S.sel = {}; S.contra = {};
+      S.titular = window.JV_TITULAR ? window.JV_TITULAR.revisar(cabecera != null ? cabecera : S.rows.slice(0, S.hdr).map(function (r) { return r.join(' '); }).join('\n'), cl) : { bloqueado: true };
       buildBank(); calcular(); tab = 0; render();
+    }
+    if (ext === 'pdf') {
+      if (!window.JV_PDF) { toast('El lector de PDF no está cargado; recargue la página.'); return; }
+      toast('Leyendo PDF en este equipo…');
+      window.JV_PDF.leer(file).then(function (res) {
+        if (S) S.sep = 'PDF';
+        done(res.filas, res.cabecera);
+        if (res.aviso) alert(res.aviso);
+      }).catch(function (e) { alert('No se pudo leer el PDF: ' + e.message); });
+      return;
     }
     if (ext === 'xlsx' || ext === 'xls' || ext === 'xlsm') {
       rd.onload = function () {
@@ -255,7 +266,7 @@
     unb.forEach(function (b) { unbNet += b.cents; });
     S.res = { acc: acc, pares: pares, transito: transito, unb: unb, posteriores: post.length, sinFecha: L.sinFecha || 0, saldoLibros: saldoLibros, transNet: transNet, unbNet: unbNet, nLibros: enPeriodo.length };
     unb.forEach(function (b) { if (!S.contra[b.key]) S.contra[b.key] = sugerir(b); });
-    try { if (window.JV_CONC) window.JV_CONC.cruzar(cli, S); } catch (e) { console.error(e); }
+    try { if (window.JV_CONC && !(S.titular && S.titular.bloqueado)) window.JV_CONC.cruzar(cli, S); } catch (e) { console.error(e); }
     S.sig = hash(JSON.stringify([S.bank.length, S.corte, S.ventana, S.accIdx]));
   }
   function sugerir(b) {
@@ -278,8 +289,81 @@
     cat.push({ cod: pre + (mx + 1 < 10 ? '0' : '') + (mx + 1), nom: nom, tipo: tp });
   }
 
+  function archivarExtracto() { /* JV_ARCHIVO_BANCOS */
+  var cli = getCli(), t = S && S.titular;
+  if (!cli || !S || String(cli.ruc).trim() !== S.ruc) return;
+  var aviso = function (msg) { alert('⚠ El extracto NO se archivó en el disco.\n' + msg + '\n\nEl Acta o los asientos sí se procesaron.'); };
+  /* 'distinto' nunca se archiva, aunque se haya autorizado un ensayo; 'sindatos' solo si el usuario confirmó */
+  if (!t || t.bloqueado || (t.estado !== 'ok' && t.estado !== 'sindatos') || t.id !== String(cli.ident || cli.ruc || '').trim()) {
+    aviso('El titular del extracto no está verificado para este cliente.'); return;
+  }
+  var file = S.archivo;
+  if (!file) { aviso('No se conserva el archivo original; vuelva a importarlo.'); return; }
+  var fechas = (S.bank || []).map(function (b) { return String(b.fecha || ''); }).filter(function (f) { return /^\d{4}-\d{2}-\d{2}/.test(f); }).sort();
+  var per = /^(\d{4})-(0[1-9]|1[0-2])/.exec(fechas.length ? fechas[fechas.length - 1] : String(S.corte || ''));
+  if (!per) { aviso('No se pudo determinar el año y mes del extracto.'); return; }
+  var datos = { ident: S.ruc, ruc: S.ruc, nombre: cli.nombre || cli.razonSocial || cli.nom || S.ruc };
+  jvBancosGuardar(Object.assign({}, cli, datos), file, per[1], +per[2], t.estado).then(function (r) {
+    if (!r) { aviso('La carpeta del Disco D no está vinculada o no tiene permiso. Use «Vincular carpeta raíz» y vuelva a exportar el Acta.'); return; }
+    toast((r.ya ? 'Extracto ya archivado: ' : 'Extracto archivado: ') + r.ruta);
+  }).catch(function (e) { console.error('[Archivo bancos]', e); aviso('Error: ' + (e && e.message || e)); });
+}
+
+  async function jvBancosGuardar(cli, file, anio, numMes, estado) {
+  var MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  var MAN = 'MANIFIESTO_INTEGRIDAD.json';
+  var arch = window.JV_SRI_ARCHIVADOR;
+  if (!arch || !arch.carpeta) return null;
+  var base = await arch.carpeta(cli);
+  if (!base) return null;
+  var sha = async function (b) {
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', b))).map(function (x) { return x.toString(16).padStart(2, '0'); }).join('');
+  };
+  var bytes = await file.arrayBuffer(), huella = await sha(bytes);
+  var tarea = async function () {
+    var dir = base, partes = [anio, 'estados de cuenta bancarios', MES[numMes - 1]];
+    for (var p of partes) dir = await dir.getDirectoryHandle(p, { create: true });
+    var man = null;
+    try {
+      var texto = await (await (await dir.getFileHandle(MAN)).getFile()).text();
+      man = JSON.parse(texto); /* si está dañado se detiene aquí: no se sobrescribe */
+    } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+    man = man || { version: 1, ruc: cli.ruc, cliente: cli.nombre, archivos: {} };
+    man.archivos = man.archivos || {};
+    var enDisco = {}, igual = null;
+    for await (var h of dir.values()) {
+      enDisco[h.name.toLowerCase()] = true;
+      if (h.kind !== 'file' || h.name === MAN || igual) continue;
+      var f = await h.getFile();
+      if (f.size === bytes.byteLength && (await sha(await f.arrayBuffer())) === huella) igual = h.name;
+    }
+    var nombre = igual, ya = !!igual;
+    if (!nombre) {
+      var limpio = String(file.name).replace(/[<>:"\/\\|?*\x00-\x1f]/g, ' ').replace(/[. ]+$/, '').trim() || 'extracto';
+      var punto = limpio.lastIndexOf('.'), raiz = punto > 0 ? limpio.slice(0, punto) : limpio, ext = punto > 0 ? limpio.slice(punto) : '';
+      var usado = function (n) {
+        var k = Object.keys(man.archivos).find(function (x) { return x.toLowerCase() === n.toLowerCase(); });
+        return !!enDisco[n.toLowerCase()] || n.toLowerCase() === MAN.toLowerCase() || (!!k && (k !== n || man.archivos[k].sha256 !== huella));
+      };
+      nombre = limpio;
+      for (var i = 2; usado(nombre); i++) nombre = raiz + ' (' + i + ')' + ext;
+      var w = await (await dir.getFileHandle(nombre, { create: true })).createWritable();
+      await w.write(bytes); await w.close();
+    }
+    if (!man.archivos[nombre]) {
+      man.archivos[nombre] = { sha256: huella, bytes: bytes.byteLength, nombreOriginal: file.name, titular: estado === 'ok' ? 'verificado' : 'confirmado por el usuario', archivado: new Date().toISOString() };
+      man.actualizado = new Date().toISOString();
+      var m = await (await dir.getFileHandle(MAN, { create: true })).createWritable();
+      await m.write(JSON.stringify(man, null, 2)); await m.close();
+    }
+    return { ya: ya, ruta: base.name + '\\' + partes.join('\\') + '\\' + nombre };
+  };
+  return navigator.locks ? navigator.locks.request('jv-archivo', tarea) : tarea();
+}
+
   /* ===================== GENERACIÓN DE ASIENTOS DE AJUSTE ===================== */
   function generarAsientos() {
+    if (S && S.titular && S.titular.bloqueado) { toast('⛔ El titular del extracto no está verificado: no se generan asientos.'); return; }
     var cli = getCli(); if (!cli || !S || !S.res || String(cli.ruc).trim() !== S.ruc) { toast('Cliente activo no coincide con la conciliación.'); return; }
     var ac = null; try { ac = typeof activeCli !== 'undefined' ? activeCli : window.activeCli; } catch (e) {}
     if (!ac || String(ac.ruc).trim() !== S.ruc) { toast('El cliente activo del ERP no coincide; operación cancelada.'); return; }
@@ -316,6 +400,7 @@
       ['rDiario', 'rMayor', 'rBG'].forEach(function (fn) { try { if (typeof window[fn] === 'function') window[fn](); } catch (e) {} });
     }
     S.sel = {}; calcular(); render();
+    if (ok || dup) archivarExtracto();
     toast('Asientos generados: ' + ok + (dup ? ' · duplicados omitidos: ' + dup : '') + (errs ? ' · con error: ' + errs : ''));
   }
 
@@ -401,7 +486,7 @@
       '<div><label>Historial</label><button type="button" onclick="window.JV_CONC&&window.JV_CONC.historial()">Conciliaciones anteriores</button></div>' +
       '<div><label>Ventana de fechas (± días)</label><input type="number" min="0" max="30" data-f="ventana" value="' + S.ventana + '"></div>' +
       '<div><label>Banco / formato</label><select data-f="banco"><option>Pichincha</option><option>Guayaquil</option><option>Produbanco</option><option>Pacífico</option><option>Internacional</option><option>Cooperativa</option><option>Otro</option></select></div>' +
-      '<div><label>Extracto (CSV / XLSX)</label><input type="file" id="jcbFile" accept=".csv,.txt,.xlsx,.xls,.xlsm"></div></div>';
+      '<div><label>Extracto (PDF / CSV / XLSX)</label><input type="file" id="jcbFile" accept=".pdf,.csv,.txt,.xlsx,.xls,.xlsm"></div></div>';
     if (!S.rows) return h + '<div class="jcb-w">Cargue el extracto bancario. Se detecta automáticamente el separador (; , tab |), la fila de encabezados y las columnas. Podrá ajustar el mapeo manualmente.</div>';
     var hdr = S.rows[S.hdr] || [], opts = function (sel) { return '<option value="">— ninguna —</option>' + hdr.map(function (x, i) { return '<option value="' + i + '"' + (sel === i ? ' selected' : '') + '>' + (i + 1) + ' · ' + esc(String(x || 'Col ' + (i + 1)).slice(0, 28)) + '</option>'; }).join(''); };
     h += '<h3>Mapeo de columnas · ' + esc(S.fileName) + ' (' + esc(S.sep) + ')</h3><div class="jcb-f"><div><label>Fila de encabezados</label><input type="number" min="1" data-f="hdr" value="' + (S.hdr + 1) + '"></div>' +
@@ -517,6 +602,7 @@
     if (y > 700) { doc.addPage(); y = 40; } y += 40;
     doc.line(60, y, 240, y); doc.line(W - 240, y, W - 60, y); doc.setFontSize(8); doc.text('Elaborado por', 120, y + 10); doc.text('Revisado / Aprobado', W - 200, y + 10);
     doc.save('Acta-Conciliacion_' + S.ruc + '_' + (S.corte || 'sin-fecha') + '.pdf');
+    archivarExtracto();
   }
 
   /* ===================== CICLO / TIEMPO REAL ===================== */

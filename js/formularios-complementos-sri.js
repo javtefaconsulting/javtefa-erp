@@ -85,7 +85,7 @@
   function cfbDe(y) {
     var c = JSON_SRI && JSON_SRI.gastos_personales && JSON_SRI.gastos_personales.canasta_por_ejercicio;
     if (c && c[y] > 0) return c[y];
-    if (y >= 2027) console.warn('Canasta ' + y + ' sin cargar en parametros_sri.json: valor provisional');
+    if (y >= 2027) (window.JV_AVISO_CFB && window.JV_AVISO_CFB(y), console.warn)('Canasta ' + y + ' sin cargar en parametros_sri.json: valor provisional');
     var P = PARAMS(); return (P && P.cfb && P.cfb[y]) || { 2024: 800, 2025: 798.31, 2026: 821.80, 2027: 821.80 }[y] || 821.80; }
   function fbDe(y) {
     var R = JSON_SRI && JSON_SRI.impuesto_renta_personas_naturales;

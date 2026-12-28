@@ -4338,6 +4338,7 @@ function rCalendario(){
     <div class="card-s"><div class="num">${pend}</div><div class="lbl">Pendientes</div></div>
     <div class="card-s" style="border-top-color:#f59e0b"><div class="num">${prox}</div><div class="lbl">Próx. 7 días</div></div>
     <div class="card-s" style="border-top-color:#dc2626"><div class="num">${venc}</div><div class="lbl">Vencidas</div></div>`;
+  if(window.JV_AVISO_IVA_2027)window.JV_AVISO_IVA_2027(k,activeCli,anio,mes);
   document.getElementById('calTabla').innerHTML=list.map(o=>{
     const atrasada=o.estado!=='CUMPLIDA'&&o.fecha<hoy;
     const pr=o.prioridad==='Alta'?'b-e':o.prioridad==='Media'?'b-w':'b-i';
