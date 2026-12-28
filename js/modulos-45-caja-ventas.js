@@ -5,7 +5,12 @@
   'use strict';
   var toast = function(m,er){ if(typeof window.toast==='function') return window.toast(m,er); try{console.log(m)}catch(e){} };
   var fM = function(x){ return (typeof window.fM==='function') ? window.fM(x) : ('$'+(+x||0).toFixed(2)); };
-  function cfg(){ return window.JAVTEFA_V98 || {}; }
+  function cfg(){ var c = window.JAVTEFA_V98 || {}; c.fe = c.fe || {}; c.impresora = c.impresora || {}; return c; }
+  /* jv-ayudantes */
+  var $ = function(id){ return document.getElementById(id); };
+  var esc = function(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return '&#' + c.charCodeAt(0) + ';'; }); };
+  function getColaSRI(){ return (typeof window.getColaSRI === 'function' && window.getColaSRI()) || []; }
+  function saveCfg(){ if (typeof window.saveCfg === 'function') return window.saveCfg(); console.warn('saveCfg no disponible: la configuración FE no se guardó'); }
 
   window.reimprimirVenta = function (ventaId) {
     if (!window.activeCli) return;
@@ -68,7 +73,9 @@
       var f = String(v.fecha || '');
       return f.slice(0, 4) == String(anio) && +f.slice(5, 7) === mes;
     });
-    var compras = (activeCli.contData.gastos || []).filter(function (g) {
+    var compras = (activeCli.contData.compras || []).filter(function (g) {
+      var cls = g.clasificacion || (g.gastoPersonal === true || /personal/i.test(g.tipoGasto || '') ? 'PERSONAL' : 'NEGOCIO');
+      if (cls === 'PERSONAL') return false;
       var f = String(g.fecha || '');
       return f.slice(0, 4) == String(anio) && +f.slice(5, 7) === mes;
     });
@@ -77,7 +84,7 @@
       rows.push(['VENTA', v.fecha, (v.estab || '') + '-' + (v.ptoEmi || ''), v.num, v.cliIdent, v.base15 || v.base, v.iva, v.total, v.claveAcceso, v.estadoFE]);
     });
     compras.forEach(function (g) {
-      rows.push(['COMPRA', g.fecha, '', g.num, g.provIdent, g.base, g.iva, g.total, g.clave || '', g.clasificacion || '']);
+      rows.push(['COMPRA', g.fecha, '', g.num, g.provIdent, g.base, g.iva, g.total, g.claveAcceso || g.clave || '', g.clasificacion || '']);
     });
     var csv = rows.map(function (r) {
       return r.map(function (c) { return '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"'; }).join(',');
@@ -210,8 +217,9 @@
         tb.querySelectorAll('tr').forEach(function (tr, idx) {
           if (tr.querySelector('.v98-actions')) return;
           var ventas = activeCli.contData.ventas || [];
-          // Mapear por orden aproximado (la tabla original puede variar)
-          var v = ventas[idx];
+          // Identificar por ID de la fila; sin ID no se agregan botones
+          var m = /(?:verFactura|delVenta|emitirNotaCredito)\(\s*(?:'|&#39;|&quot;)?([^)'"&,\s]+)/.exec(tr.innerHTML);
+          var v = m && ventas.find(function (x) { return String(x.id) === m[1]; });
           if (!v) return;
           var td = tr.lastElementChild;
           if (!td) return;
@@ -220,7 +228,7 @@
           span.innerHTML =
             '<button type="button" class="btn btn-o btn-sm" title="Reimprimir ticket" onclick="reimprimirVenta(\'' + v.id + '\')"><i class="fas fa-print"></i></button>' +
             '<button type="button" class="btn btn-o btn-sm" title="PDF RIDE" onclick="(function(){var x=(activeCli.contData.ventas||[]).find(function(z){return String(z.id)===\'' + v.id + '\'});if(x)imprimirRidePDF(x);})()"><i class="fas fa-file-pdf text-red-500"></i></button>' +
-            '<button type="button" class="btn btn-o btn-sm" title="Reenviar SRI" onclick="(function(){encolarEnvioSRI(\'' + v.id + '\');toast(\'Reencolado SRI\');})()"><i class="fas fa-cloud-upload-alt"></i></button>';
+            '<button type="button" class="btn btn-o btn-sm" title="Reenviar SRI" onclick="(function(){encolarEnvioSRI((activeCli.contData.ventas.find(function(z){return String(z.id)===\'' + v.id + '\'})||{}).id);toast(\'Reencolado SRI\');})()"><i class="fas fa-cloud-upload-alt"></i></button>';
           td.appendChild(span);
           // Badge estado FE
           if (v.estadoFE) {
