@@ -2824,6 +2824,7 @@ function rConcB(){
   ).join('')||'<tr><td colspan=4 class="text-slate-400 text-sm">Sin conciliaciones</td></tr>';
 }
 function guardarConcB(){
+  toast('La conciliación se registra ahora en Fase 3');if(window.JV_CONC)window.JV_CONC.irFase3();return;
   if(!activeCli)return;
   const r=calcConcB();
   const banco=document.getElementById('cnBanco').value;

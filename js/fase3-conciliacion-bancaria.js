@@ -29,7 +29,7 @@
   function pdate(v) {
     var s = String(v == null ? '' : v).trim(), r;
     if (!s) return '';
-    function ok(y, mo, d) { return mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && y >= 1990 && y <= 2100 ? y + '-' + (mo < 10 ? '0' : '') + mo + '-' + (d < 10 ? '0' : '') + d : ''; }
+    function ok(y, mo, d) { return mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(Date.UTC(y, mo, 0)).getUTCDate() && y >= 1990 && y <= 2100 ? y + '-' + (mo < 10 ? '0' : '') + mo + '-' + (d < 10 ? '0' : '') + d : ''; }
     if ((r = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/))) return ok(+r[1], +r[2], +r[3]);
     if ((r = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/))) return ok(r[3].length === 2 ? 2000 + (+r[3]) : +r[3], +r[2], +r[1]);
     if ((r = s.match(/^(\d{4})(\d{2})(\d{2})$/))) return ok(+r[1], +r[2], +r[3]);
@@ -99,7 +99,7 @@
     function add(nom, cod) { var k = lc(nom); if (!k || seen[k]) return; seen[k] = 1; out.push({ nom: String(nom), cod: String(cod || '') }); }
     arr(cd.catalogo).forEach(function (x) {
       if (!x) return; var nom = first(x, ['nom', 'nombre', 'cuenta']), cod = first(x, ['cod', 'codigo']) || '';
-      if (/banco/i.test(nom || '') || /^1\.1\.01\.02|^1\.1\.02/.test(String(cod))) add(nom, cod);
+      if (/^1\.1\.01\.02/.test(String(cod)) || (/banco/i.test(nom || '') && /^1\.1\.0[12]/.test(String(cod)))) add(nom, cod);
     });
     arr(cd.asientos).forEach(function (a) { arr(a && (a.detalle || a.lineas || a.detalles)).forEach(function (l) { var n = first(l, ['cuenta', 'nombre', 'cuentaNombre']); if (/banco/i.test(n || '')) add(n, ''); }); });
     if (!out.length) add('Bancos', '1.1.02');
@@ -192,7 +192,7 @@
     var conSaldo = items.filter(function (x) { return x.saldo != null; });
     S.saldoAuto = null;
     if (conSaldo.length) { desc = items[0].fecha > items[items.length - 1].fecha; S.saldoAuto = desc ? conSaldo[0].saldo : conSaldo[conSaldo.length - 1].saldo; }
-    if (!S.corte || S.corte < (firstDate || '') || S.corte > (lastDate || '9999')) S.corte = lastDate || '';
+    if (!S.periodo && (!S.corte || S.corte < (firstDate || '') || S.corte > (lastDate || '9999'))) S.corte = lastDate || '';
   }
   function loadXlsxLib(cb) {
     if (window.XLSX) return cb(true);
@@ -255,6 +255,7 @@
     unb.forEach(function (b) { unbNet += b.cents; });
     S.res = { acc: acc, pares: pares, transito: transito, unb: unb, posteriores: post.length, sinFecha: L.sinFecha || 0, saldoLibros: saldoLibros, transNet: transNet, unbNet: unbNet, nLibros: enPeriodo.length };
     unb.forEach(function (b) { if (!S.contra[b.key]) S.contra[b.key] = sugerir(b); });
+    try { if (window.JV_CONC) window.JV_CONC.cruzar(cli, S); } catch (e) { console.error(e); }
     S.sig = hash(JSON.stringify([S.bank.length, S.corte, S.ventana, S.accIdx]));
   }
   function sugerir(b) {
@@ -283,6 +284,7 @@
     var ac = null; try { ac = typeof activeCli !== 'undefined' ? activeCli : window.activeCli; } catch (e) {}
     if (!ac || String(ac.ruc).trim() !== S.ruc) { toast('El cliente activo del ERP no coincide; operación cancelada.'); return; }
     var sel = S.res.unb.filter(function (b) { return S.sel[b.key]; });
+    if (window.JV_CONC) sel = window.JV_CONC.filtrar(sel, S);
     if (!sel.length) { toast('Seleccione al menos una partida.'); return; }
     var acc = S.res.acc, bad = sel.filter(function (b) { var cu = String(S.contra[b.key] || '').trim(); return !cu || lc(cu) === lc(acc.nom); });
     if (bad.length) { toast('Indique una cuenta contrapartida válida (distinta del banco) en todas las partidas seleccionadas.'); return; }
@@ -395,6 +397,8 @@
 
   function tabImportar() {
     var h = '<div class="jcb-f"><div><label>Cuenta contable bancaria</label><select data-f="acc">' + S.accs.map(function (a, i) { return '<option value="' + i + '"' + (i === S.accIdx ? ' selected' : '') + '>' + esc((a.cod ? a.cod + ' · ' : '') + a.nom) + '</option>'; }).join('') + '</select></div>' +
+      '<div><label>Período (Mes/Año)</label><input type="month" data-f="periodo" value="' + (S.periodo || '') + '"></div>' +
+      '<div><label>Historial</label><button type="button" onclick="window.JV_CONC&&window.JV_CONC.historial()">Conciliaciones anteriores</button></div>' +
       '<div><label>Ventana de fechas (± días)</label><input type="number" min="0" max="30" data-f="ventana" value="' + S.ventana + '"></div>' +
       '<div><label>Banco / formato</label><select data-f="banco"><option>Pichincha</option><option>Guayaquil</option><option>Produbanco</option><option>Pacífico</option><option>Internacional</option><option>Cooperativa</option><option>Otro</option></select></div>' +
       '<div><label>Extracto (CSV / XLSX)</label><input type="file" id="jcbFile" accept=".csv,.txt,.xlsx,.xls,.xlsm"></div></div>';
@@ -480,7 +484,8 @@
       else if (f === 'ventana') { S.ventana = Math.max(0, Math.min(30, Math.round(num(t.value)))); var p2 = storeLoad(S.ruc); p2.ventana = S.ventana; storeSave(S.ruc, p2); calcular(); render(); }
       else if (f === 'hdr') { S.hdr = Math.max(0, Math.round(num(t.value)) - 1); if (S.rows) S.map = autoMap(S.rows[S.hdr] || []); remap(); }
       else if (f === 'map') { S.map[t.getAttribute('data-k')] = t.value === '' ? null : +t.value; remap(); }
-      else if (f === 'corte') { S.corte = t.value; calcular(); render(); }
+      else if (f === 'corte') { S.periodo = ''; S.corte = t.value; calcular(); render(); }
+      else if (f === 'periodo') { S.periodo = t.value; if (t.value) { var pm = t.value.split('-'); S.corte = t.value + '-' + new Date(Date.UTC(+pm[0], +pm[1], 0)).getUTCDate(); } calcular(); render(); }
       else if (f === 'saldoBanco') { S.saldoManual = t.value === '' ? null : c(t.value); calcular(); render(); }
       else if (f === 'sel') { var b = S.res.unb[+t.getAttribute('data-i')]; if (b) S.sel[b.key] = t.checked; }
       else if (f === 'contra') { var b2 = S.res.unb[+t.getAttribute('data-i')]; if (b2) S.contra[b2.key] = t.value; }
