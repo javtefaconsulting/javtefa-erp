@@ -82,7 +82,7 @@ window.javtefaUnSoloLapiz = function(){
   if(typeof orig !== 'function') return;
   window.rVentas = function(){
     var r = orig.apply(this, arguments);
-    queue.javtefaUnSoloLapiz();
+    queueMicrotask(function(){ window.javtefaUnSoloLapiz(); });
     requestAnimationFrame(function(){ window.javtefaUnSoloLapiz(); });
     setTimeout(window.javtefaUnSoloLapiz, 30);
     setTimeout(window.javtefaUnSoloLapiz, 120);
