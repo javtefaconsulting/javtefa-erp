@@ -58,6 +58,7 @@
     "MunicipioQuito"
   ],
   "tributario_sri": {
+    "obligaciones_iva_separadas": {"base_legal":"NAC-DGERCGC26-00000049","estado":"pendiente-de-verificar-con-texto-oficial","vigente_desde_periodo":"2027-01","iva_percibido":{"mensual":"2011","semestral":"2021"},"retenciones_iva":{"mensual":"2042","semestral":"2043"}},
     "iva_general": 15,
     "codigo_iva_vigente": "4",
     "tarifas_iva": [
