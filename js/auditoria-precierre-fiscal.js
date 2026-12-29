@@ -26,26 +26,80 @@
   }
   function guardar() { try { if (typeof window.sv === 'function') window.sv(); } catch (e) { alert('No se pudo guardar: ' + e.message); } }
 
+  function esSi(v) { return v === true || v === 1 || /^(s|s[ií]|true|1|x)$/i.test(String(v == null ? '' : v).trim()); }
+  function soloDig(v) { return String(v == null ? '' : v).replace(/\D/g, ''); }
+  function normDoc(v) {
+    var s = String(v == null ? '' : v).trim(), m = /^(\d{1,3})-(\d{1,3})-(\d{1,9})$/.exec(s);
+    if (m) return ('00' + m[1]).slice(-3) + ('00' + m[2]).slice(-3) + ('00000000' + m[3]).slice(-9);
+    return soloDig(s);
+  }
+  function mismoId(a, b) { a = soloDig(a); b = soloDig(b); return a.length >= 10 && b.length >= 10 && a.slice(0, 10) === b.slice(0, 10); }
+  function claveDe(o) { var k = soloDig(o.claveAcceso || o.clave || o.autorizacion || o.numAutorizacion); return k.length === 49 ? k : ''; }
+  function sustentos(o, conNumDoc, nivel, out) {
+    Object.keys(o || {}).forEach(function (k) {
+      var v = o[k];
+      if (v && typeof v === 'object') { if (nivel < 4) sustentos(v, conNumDoc, nivel + 1, out); return; }
+      if (/cod|fecha|tipo|total|base|valor|aut|clave|id$/i.test(k)) return;
+      if (/sustento|^factura$|^numFact/i.test(k) || (conNumDoc && k === 'numDoc')) { var n = normDoc(v); if (n) out.push(n); }
+    });
+    return out;
+  }
+  function retencionesEmitidas() {
+    var c = cli(), yo = c.ident || c.ruc, res = [];
+    function agregar(r, deSRI) {
+      if (!vivo(r) || r.ventaId || /recib|venta/i.test([r.tipo, r.clase, r.sentido].join(' '))) return;
+      var k = claveDe(r), tipoDoc = k ? k.slice(8, 10) : '';
+      if (deSRI && !(tipoDoc === '07' || /reten|^07$/i.test(String(r.tipoDoc || r.tipoComprobante || r.tipo || '')))) return;
+      var propia = !!k && tipoDoc === '07' && mismoId(k.slice(10, 23), yo);
+      if (k && tipoDoc === '07' && !propia) return;
+      res.push({ compraId: r.compraId, propia: propia, anio: anioDe(r.fecha || r.fechaEmision), docs: sustentos(r, !deSRI, 0, []),
+        ids: [r.provIdent, r.ident, r.identSujeto, r.identificacionSujetoRetenido, r.rucSujeto, r.rucProv].filter(Boolean) });
+    }
+    lista('retenciones').forEach(function (r) { if (r) agregar(r, false); });
+    var sri = lista('compSRI'); if (!sri.length && Array.isArray(c.compSRI)) sri = c.compSRI;
+    sri.forEach(function (r) { if (r) agregar(r, true); });
+    return res;
+  }
+  function tieneRetencion(x, rets) {
+    if (num(x.retRenta) || num(x.retIva)) return true;
+    var n = normDoc(x.num);
+    return rets.some(function (r) {
+      if (x.id && r.compraId === x.id) return true;
+      if (!n || r.docs.indexOf(n) < 0) return false;
+      if (r.ids.length) return r.ids.some(function (i) { return mismoId(i, x.provIdent); });
+      return r.propia;
+    });
+  }
+  function calificado() {
+    var c = cli(), ruc = soloDig(c.ident || c.ruc);
+    if (esSi(c.agenteRetencion) || esSi(c.contribuyenteEspecial)) return true;
+    if (ruc.length === 13 && /[69]/.test(ruc.charAt(2))) return true;
+    return /^\s*(sociedad|persona jur)/i.test(String(c.tipoContribuyente || c.tipoPersona || c.tipo || ''));
+  }
+
   function bloque1() {
-    var filas = [], total = 0;
-    lista('compras').filter(vivo).forEach(function (x) {
-      var clave = String(x.claveAcceso || x.autorizacion || x.numAutorizacion || '').replace(/\D/g, '');
+    var filas = [], total = 0, rets = retencionesEmitidas();
+    var compras = lista('compras').filter(vivo).filter(function (x) {
+      var k = claveDe(x);
+      return anioDe(x.fecha) === anio || (k && +k.slice(4, 8) === anio);
+    });
+    var agente = calificado() || rets.some(function (r) { return r.propia && (!r.anio || r.anio === anio); }) ||
+      compras.some(function (x) { return tieneRetencion(x, rets); });
+    compras.forEach(function (x) {
+      var clave = soloDig(x.claveAcceso || x.autorizacion || x.numAutorizacion);
       var yClave = clave.length === 49 ? +clave.slice(4, 8) : 0, y = anioDe(x.fecha);
-      if (y !== anio && yClave !== anio) return;
       total++;
       var h = [], id = String(x.provIdent || '').trim();
       if (!y) h.push('Fecha no válida'); else if (y !== anio || (yClave && yClave !== y)) h.push('Fecha fuera del ejercicio (registro ' + y + (yClave ? ', comprobante ' + yClave : '') + ')');
       if (!/exterior|pasaporte/i.test(x.provTipo || '') && !(/^(0[1-9]|1\d|2[0-4]|30)\d{11}$/.test(id) && id.slice(10) !== '000')) h.push('RUC inválido');
-      if ([10, 37, 49].indexOf(clave.length) < 0) h.push('Sin autorización SRI registrada');
+      if (agente && [10, 37, 49].indexOf(clave.length) < 0) h.push('Sin autorización SRI registrada');
       if (/efectivo/i.test(x.pago || x.formaPago || '') && num(x.total) > 500) h.push('Efectivo mayor a $500');
-      var ret = num(x.retRenta) || num(x.retIva) || lista('retenciones').some(function (r) {
-        return vivo(r) && (r.compraId === x.id || (x.num && String(r.numDoc || r.factura || r.docSustento || '') === String(x.num) && String(r.provIdent || r.ident || '') === id));
-      });
-      if (!ret && !personal(x)) h.push('Sin retención asociada (verificar si está exenta)');
+      if (agente && !personal(x) && signo(x) > 0 && !tieneRetencion(x, rets)) h.push('Sin retención asociada (verificar si está exenta)');
       if (h.length) filas.push([x.fecha, x.num, x.prov, usd(cent(x.total)), h.join(' · ')]);
     });
     var ver = verTodo ? filas : filas.slice(0, 100);
-    return '<h3>1. Requisitos formales de deducibilidad</h3><p>' + total + ' compra(s) revisadas · <b>' + filas.length + '</b> con observaciones.</p>' +
+    var nota = agente ? '' : '<p style="padding:8px;border:1px solid #2563eb;border-radius:8px;background:#eff6ff;color:#1e3a8a">Contribuyente no calificado como Agente de Retención (no emite retenciones en compras locales)</p>';
+    return '<h3>1. Requisitos formales de deducibilidad</h3>' + nota + '<p>' + total + ' compra(s) revisadas · <b>' + filas.length + '</b> con observaciones.</p>' +
       (filas.length ? tabla(['Fecha', 'Documento', 'Proveedor', 'Total', 'Observaciones'], ver.map(function (f) { return f.map(esc); })) : '') +
       (ver.length < filas.length ? '<button class="btn btn-o btn-sm" data-pc="todo">Ver las ' + filas.length + '</button>' : '');
   }
