@@ -137,9 +137,9 @@
     var t = libros(), d = datos();
     var pres = lista('declaracionesSRI').filter(function (o) { return String(o.periodoFiscal || '').indexOf(anio) >= 0; }).length;
     return '<h3>3. Cuadre anual libros vs. declaraciones</h3><p>Digite los totales anuales según sus formularios presentados (' + pres + ' declaración(es) de ' + anio + ' registradas en el ERP; sus valores no se toman automáticamente).</p>' +
-      tabla(['Concepto', 'Libros', 'Declarado', 'Diferencia'], FILAS.filter(function (f) { return !/^iva/.test(f[0]) || (anio >= 2027 && (f[0] === 'ivaPerc' || cli().agenteRetencion || cli().contribuyenteEspecial || t.ivaRet)); }).map(function (f) {
+      tabla(['Concepto', 'Libros', 'Declarado', 'Diferencia'], FILAS.filter(function (f) { return !/^iva/.test(f[0]) || (anio >= 2026 && (f[0] === 'ivaPerc' || cli().agenteRetencion || cli().contribuyenteEspecial || t.ivaRet)); }).map(function (f) {
         var v = d.decl[f[0]], hay = v !== undefined && v !== '', dif = t[f[0]] - cent(v);
-        return [esc(f[1]), usd(t[f[0]]), '<input class="inp" type="number" step="0.01" data-decl="' + f[0] + '" value="' + esc(hay ? v : '') + '">',
+        return [esc(f[1]) + (anio === 2026 && /^iva/.test(f[0]) ? '<br><small>2026: 2011/2021 hasta nov. o 1er sem.; separado desde dic. o 2do sem.</small>' : ''), usd(t[f[0]]), '<input class="inp" type="number" step="0.01" data-decl="' + f[0] + '" value="' + esc(hay ? v : '') + '">',
           hay ? '<b style="color:' + (dif ? '#dc2626' : '#16a34a') + '">' + usd(dif) + '</b>' : '<span style="color:#6b7280">sin dato</span>'];
       }));
   }
@@ -181,7 +181,7 @@
   window.JV_AVISO_IVA_2027 = function jvAvisoIva(caja, c, anio, mes) {
   if (!caja || !c || !(c.agenteRetencion || c.contribuyenteEspecial)) return;
   var perAnio = mes === 1 ? anio - 1 : anio;
-  if (perAnio < 2027) return;
+  if (perAnio * 100 + (mes === 1 ? 12 : mes - 1) < 202612) return;
   var d = Number(String(c.ident || c.ruc || '').charAt(8));
   var dia = isFinite(d) ? (d === 0 ? 28 : 8 + d * 2) : null;
   var p = document.createElement('div');

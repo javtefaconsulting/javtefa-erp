@@ -630,7 +630,7 @@
         tot([saldo > 0 ? 'IMPUESTO A PAGAR' : 'SALDO A FAVOR', fm(Math.abs(saldo))])], [1]) + seccionEstados(d) + panelRet(c, s, L, a);
   }
   function vF106(c, d, s) {
-    var cods = [['1011', '1011 · Impuesto a la Renta'], ['1031', '1031 · Retenciones en la fuente IR'], ['2011', '2011 · IVA mensual (percepción)'], ['2021', '2021 · IVA semestral (hasta 2026: retenciones de IVA)'], ['2042', '2042 · Retenciones de IVA mensual'], ['2043', '2043 · Retenciones de IVA semestral'], ['9999', 'Otro código']];
+    var cods = [['1011', '1011 · Impuesto a la Renta'], ['1031', '1031 · Retenciones en la fuente IR'], ['2011', '2011 · IVA mensual (percepción)'], ['2021', '2021 · IVA semestral (hasta 1er sem. 2026: retenciones de IVA)'], ['2042', '2042 · Retenciones de IVA mensual'], ['2043', '2043 · Retenciones de IVA semestral'], ['9999', 'Otro código']];
     var tipos = [['ATRASADO', 'Impuesto atrasado'], ['CUOTA', 'Cuota / facilidad de pago'], ['ANTICIPO', 'Anticipo'], ['MULTA', 'Multa'], ['INTERES', 'Interés por mora']];
     var lista = s.f106.slice().reverse().map(function (p) {
       return [p.fecha, p.nro, p.codigo + ' · ' + p.tipo, p.per, fm(p.principal), fm(p.interes), fm(p.multa), fm(p.total), p.estado === 'ANULADO' ? 'ANULADO' : 'Asiento #' + p.asientoId,
@@ -725,7 +725,7 @@
   function f106Add(c, s) {
     var d = datos(c), v = leer('[data-fp]', sec), cods = { '1011': 'Impuesto a la Renta por Pagar', '1031': 'Retención Renta por Pagar', '2011': 'IVA por Pagar', '2021': 'Retención IVA por Pagar', '9999': 'Impuestos por Pagar SRI' };
     var P = r2(v.principal), I = r2(v.interes), M = r2(v.multa), T = sum(P, I, M), nro = String(v.nro || '').trim();
-    cods['2042'] = cods['2043'] = 'Retención IVA por Pagar'; if (String(v.per || '') >= '2027') cods['2021'] = 'IVA por Pagar';
+    cods['2042'] = cods['2043'] = 'Retención IVA por Pagar'; if (String(v.per || '') >= '2026-07') cods['2021'] = 'IVA por Pagar';
     if (!v.fecha || !/^\d{4}-\d{2}$/.test(v.per || '')) return say('Indique fecha y período fiscal', true);
     if (!nro) return say('Ingrese el N° de comprobante / adhesivo SRI', true);
     if (P < 0 || I < 0 || M < 0 || T <= 0) return say('Los valores deben ser positivos y el total mayor a cero', true);
@@ -753,7 +753,7 @@
     p.estado = 'ANULADO'; save(); pintar();
   }
   function pdfF106(p, c) {
-    var nomC = { '1011': 'Impuesto a la Renta', '1031': 'Retenciones en la fuente IR', '2011': 'IVA operaciones internas', '2021': String(p.per || '') >= '2027' ? 'IVA semestral (percepción)' : 'Retenciones de IVA', '2042': 'Retenciones de IVA mensual', '2043': 'Retenciones de IVA semestral', '9999': p.desc || 'Otro' }[p.codigo];
+    var nomC = { '1011': 'Impuesto a la Renta', '1031': 'Retenciones en la fuente IR', '2011': 'IVA operaciones internas', '2021': String(p.per || '') >= '2026-07' ? 'IVA semestral (percepción)' : 'Retenciones de IVA', '2042': 'Retenciones de IVA mensual', '2043': 'Retenciones de IVA semestral', '9999': p.desc || 'Otro' }[p.codigo];
     var rows = [['Contribuyente', c.nombre || ''], ['RUC', idCli(c)], ['Comprobante / adhesivo N°', p.nro], ['Fecha de pago', p.fecha], ['Código de impuesto', p.codigo + ' · ' + nomC], ['Período fiscal', p.per], ['Tipo de pago', p.tipo],
       ['Valor impuesto', '$' + fm(p.principal)], ['Intereses por mora (Cas. 903)', '$' + fm(p.interes)], ['Multas (Cas. 904)', '$' + fm(p.multa)], ['TOTAL PAGADO', '$' + fm(p.total)], ['Forma de pago', p.forma], ['Asiento contable', '#' + p.asientoId]];
     try {
@@ -830,7 +830,7 @@
   function dgVenceRenta(y, ruc) { return Date.UTC(y + 1, /^[69]$/.test(String(ruc).charAt(2)) ? 3 : 2, dgDia(ruc)); }
   function dgObl(o) {
     var f = norm(o.formulario), t = norm(o.tipoObligacion);
-    var pr = dgPer(o.periodoFiscal), nuevo = !!pr && pr.y >= 2027, retIva = /retenc\w*\s+(en la fuente\s+)?(de(l)?\s+)?(iva\b|impuesto al valor)/.test(t + ' ' + f);
+    var pr = dgPer(o.periodoFiscal), nuevo = !!pr && (pr.y >= 2027 || (pr.y === 2026 && /diciembre|(segundo|2do\.?|2[º°]|\bii)\s*semestre|semestre\s*(2|ii)\b|\bs2\b|\b2s\b|2026[-\/]12\b|\b12[-\/]2026|julio\s*(a|-)\s*diciembre/i.test(String(o.periodoFiscal)))), retIva = /retenc\w*\s+(en la fuente\s+)?(de(l)?\s+)?(iva\b|impuesto al valor)/.test(t + ' ' + f);
     if (/\b204[23]\b/.test(f + ' ' + t)) return 'RETIVA';
     if (retIva && !/\b103/.test(f)) return nuevo ? 'RETIVA' : 'IVA';
     if (/\b104/.test(f)) return 'IVA'; if (/\b103/.test(f)) return 'RET'; if (/\b10[12]/.test(f)) return 'RENTA'; if (/\bats\b/.test(f)) return 'ATS';
