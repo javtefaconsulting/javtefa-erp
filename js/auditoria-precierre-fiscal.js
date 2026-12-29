@@ -144,6 +144,56 @@
       }));
   }
 
+  function bloqueActivosFijos() {
+  var TIT = '<h3>1-B. Auditoría de Activos Fijos y Depreciación (RLRTI Art. 28 num. 6)</h3>';
+  var activos = lista('activosFijos');
+  if (!activos.length) return '<p style="color:#6b7280"><small>Sin activos fijos registrados en el módulo</small></p>';
+  var MAX = { inmueble: 5, maquinaria: 10, vehiculo: 20, computo: 33 };
+  var asientos = lista('asientos'), regs = lista('depreciaciones'), h = new Date();
+  var hoyMes = h.getFullYear() + '-' + String(h.getMonth() + 1).padStart(2, '0');
+  function contabilizado(p) {
+    var propios = asientos.filter(function (a) { return a.ref === 'dep-' + p; });
+    var vivos = propios.filter(function (a) {
+      return !asientos.some(function (y) { return (y.reversaDe != null && y.reversaDe == a.id) || (y.anulaA != null && y.anulaA == a.id); });
+    });
+    return vivos.length > 0 && propios.length > asientos.filter(function (a) { return a.ref === 'rev-dep-' + p; }).length;
+  }
+  var validos = regs.filter(function (g) { return contabilizado(g.periodo); });
+  function cuotaDe(g, id) { var i = (g.items || []).find(function (x) { return x.id === id; }); return i ? cent(i.v) : 0; }
+  var alertas = 0;
+  var filas = activos.map(function (a) {
+    var ini = anio + '-01', fin = anio + '-12', desde = a.inicio > ini ? a.inicio : ini;
+    var base = cent(a.costo) - cent(a.residual);
+    var resto = validos.reduce(function (s, g) { return g.periodo < desde ? s - cuotaDe(g, a.id) : s; }, base - cent(a.depIni));
+    var cuota = Math.round(base * a.pct / 1200), pend = [], omitidos = [], futuros = 0, monto = 0;
+    if (!a.baja && desde <= fin) {
+      for (var m = +desde.slice(5, 7); m <= 12 && resto > 0; m++) {
+        var p = anio + '-' + String(m).padStart(2, '0');
+        var g = validos.find(function (x) { return x.periodo === p; });
+        var v = g ? cuotaDe(g, a.id) : 0;
+        if (v) { resto -= v; continue; }
+        v = resto - cuota < 5 ? resto : cuota;
+        resto -= v;
+        if (p > hoyMes) { futuros++; continue; }
+        (g ? omitidos : pend).push(p.slice(5));
+        monto += v;
+      }
+    }
+    var max = MAX[a.cat], excede = !max || a.pct > max;
+    var estado = [];
+    if (excede) estado.push('<b style="color:#dc2626">' + (max ? '% excede el máximo ' + max + '%' : 'Categoría sin límite definido') + '</b>');
+    if (pend.length) estado.push('<b style="color:#d97706">Meses pendientes: ' + pend.join(', ') + '</b>');
+    if (omitidos.length) estado.push('<b style="color:#dc2626">Mes ya contabilizado sin este activo (requiere ajuste): ' + omitidos.join(', ') + '</b>');
+    if (estado.length) alertas++;
+    if (futuros) estado.push('<small>' + futuros + ' mes(es) aún no llegan</small>');
+    if (a.baja) estado.push('<small>Depreciación detenida: verificar baja</small>');
+    return [esc(a.desc), esc(a.pct) + '%' + (max ? ' / ' + max + '%' : ''), monto ? usd(monto) : '—',
+      estado.join('<br>') || '<b style="color:#16a34a">Correcto</b>'];
+  });
+  return TIT + '<p>' + (alertas ? alertas + ' activo(s) con observaciones en ' + anio : 'Sin observaciones en ' + anio) + '.</p>' +
+    tabla(['Activo', '% aplicado / máximo', 'Pendiente', 'Resultado'], filas);
+}
+
   function tabla(cab, filas) {
     return '<div style="overflow-x:auto"><table class="tbl"><tr>' + cab.map(function (c) { return '<th>' + c + '</th>'; }).join('') + '</tr>' +
       filas.map(function (f) { return '<tr>' + f.map(function (c) { return '<td>' + c + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>';
@@ -153,7 +203,7 @@
     if (!c) { s.innerHTML = ''; return; }
     s.innerHTML = '<div class="panel p-3"><h2>Auditoría de Pre-Cierre Fiscal (F101 / F102)</h2><p>' + esc(c.nombre) + ' · Ejercicio <select class="inp" data-pc="anio">' +
       [2025, 2026, 2027].map(function (y) { return '<option' + (y === anio ? ' selected' : '') + '>' + y + '</option>'; }).join('') +
-      '</select> <button class="btn btn-n btn-sm" data-pc="act">Actualizar</button></p>' + bloque1() + bloque2() + bloque3() + '</div>';
+      '</select> <button class="btn btn-n btn-sm" data-pc="act">Actualizar</button></p>' + bloque1() + bloqueActivosFijos() + bloque2() + bloque3() + '</div>';
   }
   function seccion() {
     var s = document.getElementById(SEC); if (s) return s;
